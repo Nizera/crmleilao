@@ -50,3 +50,11 @@ test('visitantes navegam catálogo e rifa mas pedidos exigem login; retorno aute
  const guest=loadProxy(null);assert.equal((await guest('/loja')).destination,undefined);assert.equal((await guest('/rifas')).destination,undefined);assert.equal((await guest('/painel/loja')).destination,'/loja');assert.equal((await guest('/painel/rifas')).destination,'/rifas');const orders=await guest('/painel/loja?tab=orders');assert.equal(orders.destination,'/painel/login');assert.equal(new URLSearchParams(orders.search).get('next'),'/painel/loja?tab=orders');
  const member=loadProxy({id:'valid-user'});assert.equal((await member('/painel/login?next='+encodeURIComponent('/painel/loja?resume=cart'))).destination,'/painel/loja');assert.equal((await member('/painel/login?next=https://evil.test')).destination,'/painel');
 });
+
+test('Minha caixa exige sessão mesmo com identificadores de outro cliente na URL', async () => {
+  const guest = loadProxy(null);
+  for (const path of ['/painel/caixa', '/painel/caixa?customer_id=another-customer', '/painel/caixa?shipment_id=another-package']) {
+    assert.equal((await guest(path)).destination, '/painel/login');
+  }
+  assert.equal((await loadProxy({id:'valid-user'})('/painel/caixa')).destination, undefined);
+});

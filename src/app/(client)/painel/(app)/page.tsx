@@ -192,11 +192,11 @@ export default async function ClientHomePage() {
               icon={<Truck className="size-3.5 text-ouro-ink" />}
             />
           </Link>
-          <Link href="/painel/lotes?status=awaiting_shipment" className="rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ouro [&>div]:h-full" aria-label="Ver lotes pagos aguardando envio">
+          <Link href="/painel/caixa" className="rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ouro [&>div]:h-full" aria-label="Abrir minha caixa e acompanhar os itens aguardando envio">
             <KpiCard
               label="Aguardando envio"
-              value={`${awaitingShipmentCount} ${awaitingShipmentCount === 1 ? "lote" : "lotes"}`}
-              sub="Pagos e ainda não enviados"
+              value="Minha caixa"
+              sub={`${awaitingShipmentCount} ${awaitingShipmentCount === 1 ? "lote pago" : "lotes pagos"} · ver todos os itens`}
               icon={<Package className="size-3.5 text-ouro-ink" />}
             />
           </Link>
