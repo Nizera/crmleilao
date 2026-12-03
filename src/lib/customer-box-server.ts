@@ -23,6 +23,11 @@ export type BoxShipment = {
   tracking_url: string | null;
 };
 
+// Unique foreign keys embed a single object (or null); older schemas may return arrays.
+function relationRows<T>(value: T | T[] | null | undefined): T[] {
+  return Array.isArray(value) ? value : value == null ? [] : [value];
+}
+
 // Read every page in a stable order so older purchases never disappear at the API row limit.
 async function readPages<T>(query: (from: number, to: number) => PromiseLike<{
   data: T[] | null;
@@ -71,7 +76,7 @@ export async function getCustomerBox() {
   }
   for (const issue of logistics) {
     // A materialized prize can later enter payment review or be refunded.
-    if (issue.source_kind === "raffle" && !issue.awards.some(award => {
+    if (issue.source_kind === "raffle" && !relationRows(issue.awards).some(award => {
       const order = Array.isArray(award.order) ? award.order[0] : award.order;
       return order?.status === "paid";
     })) continue;
