@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { ArrowRight, Check, ChevronRight, Layers3, Package, RotateCcw, ShieldCheck, Sparkles, Volume2, VolumeX, X } from "lucide-react";
 import { envelopeImage } from "@/lib/envelope-images";
+import { playEnvelopeSound } from "../client/envelope-sound";
 import "./envelope-studio.css";
 
 const styles = {
@@ -73,7 +74,7 @@ export function EnvelopeStudio({ embedded = false, onReveal, onCollection, onExi
   const [phase, setPhase] = useState<Phase>("closed");
   const [loading, setLoading] = useState(false);
   const [imageError, setImageError] = useState("");
-  const [sound, setSound] = useState(false);
+  const [sound, setSound] = useState(true);
   const [tilt, setTilt] = useState({ x: 0, y: 0 });
   const [back, setBack] = useState(false);
   const cardDrag = useRef<{ id: number; x: number; y: number } | null>(null);
@@ -85,30 +86,26 @@ export function EnvelopeStudio({ embedded = false, onReveal, onCollection, onExi
   const audio = useRef<AudioContext | null>(null);
   const edition = categories[category];
   useEffect(() => () => { opening.current = false; if (timer.current) clearTimeout(timer.current); void audio.current?.close(); }, []);
-  function chime() {
+  function chime(effect: string) {
     if (!sound) return;
     try {
-      const context = audio.current ?? new AudioContext(); audio.current = context;
-      void context.resume();
-      [523.25, 659.25, 783.99].forEach((frequency, index) => {
-        const oscillator = context.createOscillator(); const gain = context.createGain();
-        const start = context.currentTime + index * 0.08;
-        oscillator.type = "sine"; oscillator.frequency.value = frequency;
-        gain.gain.setValueAtTime(0, start); gain.gain.linearRampToValueAtTime(0.055, start + 0.015); gain.gain.exponentialRampToValueAtTime(0.001, start + 0.38);
-        oscillator.connect(gain); gain.connect(context.destination); oscillator.start(start); oscillator.stop(start + 0.4);
-      });
-    } catch { /* Som opcional: a demonstração continua mesmo sem suporte de áudio. */ }
+      audio.current ??= new AudioContext();
+      void audio.current.resume().catch(() => {});
+      playEnvelopeSound(audio.current, effect);
+    } catch { /* O áudio é opcional. */ }
   }
   function finish() {
     if (timer.current) clearTimeout(timer.current);
     if (!opening.current || notified.current) return;
     notified.current = true;
     setPhase("revealed");
+    chime(reward?.rarity ?? "Dourada");
     onReveal?.();
   }
   async function openEnvelope() {
     if (opening.current) return;
     opening.current = true;
+    chime("lacre");
     setLoading(true);
     const source = reward && envelopeImage(reward.player, reward.rarity);
     if (reward && !source) {
@@ -141,7 +138,6 @@ export function EnvelopeStudio({ embedded = false, onReveal, onCollection, onExi
     if (!opening.current) return;
     setLoading(false);
     setImageError("");
-    chime();
     setPhase("opening"); timer.current = setTimeout(finish, 2900);
   }
   function reset(index = category) {

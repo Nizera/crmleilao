@@ -7,6 +7,7 @@ import { ArrowRight, Package, PackageOpen, Search, Sparkles, Trash2, X } from "l
 import { packs, drawEnvelopeReward, type Pack } from "@/lib/envelope-demo";
 import { envelopeImage } from "@/lib/envelope-images";
 import { EnvelopeStudio } from "@/components/concepts/envelope-studio";
+import { EnvelopeStack } from "./envelope-stack";
 import "./envelope-client.css";
 
 const rewardSchema = z.object({ player: z.string(), rarity: z.string() });
@@ -143,11 +144,21 @@ export function ClientEnvelopeCollection({ customerId }: { customerId: string })
       <div className="client-pack-benefits"><span><Package size={17} />1 figurinha por pacote</span><span><Sparkles size={17} />4 raridades</span></div>
     </section> : tab === "envelopes" ? <section>
       <div className="client-envelope-toolbar"><h2>Seus pacotinhos</h2><button className="client-envelope-textButton" onClick={() => setTab("catalog")}>Escolher mais</button></div>
-      {unopened.length ? <div className="client-envelope-ownedGrid">{unopened.map(e => <article className="client-envelope-owned" key={e.id}>
-        <span className="client-envelope-ready">Pronto para abrir</span><PackArtwork pack={e.pack ?? "lendas"} />
-        <h3>{packs[e.pack ?? "lendas"].name}</h3><p>1 figurinha · Lilás, Bronze, Prata ou Dourada</p>
-        <button className="client-envelope-add" onClick={() => startOpening(e.id)}>Abrir pacotinho <Sparkles size={16} /></button>
-      </article>)}</div> : <div className="client-envelope-empty"><PackageOpen size={32} /><h3>Sua próxima descoberta começa aqui.</h3><button className="client-envelope-add" onClick={() => setTab("catalog")}>Escolher um pacotinho</button></div>}
+      <EnvelopeStack items={unopened.map(e => ({ id: e.id, type: e.pack ?? "lendas", ...packs[e.pack ?? "lendas"] }))}
+        single={startOpening} batch={async ids => {
+          const wanted = new Set(ids);
+          const rewards: { player: string; rarity: string }[] = [];
+          const openedAt = new Date().toISOString();
+          const next = store.read().map(e => {
+            if (!wanted.has(e.id)) return e;
+            const reward = e.reward ?? drawEnvelopeReward(e.pack ?? "lendas");
+            rewards.push(reward);
+            return { ...e, reward, openedAt: e.openedAt ?? openedAt };
+          });
+          if (rewards.length !== ids.length) throw new Error("A pilha mudou. Feche e selecione os pacotes novamente.");
+          store.save(next);
+          return rewards;
+        }} empty={<div className="client-envelope-empty"><PackageOpen size={32} /><h3>Sua próxima descoberta começa aqui.</h3><button className="client-envelope-add" onClick={() => setTab("catalog")}>Escolher um pacotinho</button></div>}/>
     </section> : <section>
       <div className="client-envelope-toolbar"><h2>Minha coleção <span className="client-envelope-count">{collection.length}</span></h2>
         <label className="client-envelope-search"><Search size={16} /><input aria-label="Buscar figurinha" placeholder="Jogador ou raridade" value={query} onChange={e => setQuery(e.target.value)} /></label>
