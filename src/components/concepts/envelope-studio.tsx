@@ -68,7 +68,7 @@ const categories = [
 ] as const;
 type Phase = "closed" | "opening" | "revealed";
 
-export function EnvelopeStudio({ embedded = false, onReveal, onCollection, onExit, reward, packName, packImage = "/envelopes/envelope-master-v1.webp" }: { embedded?: boolean; packName?: string; packImage?: string; reward?: { player: string; rarity: string }; onReveal?: () => void; onCollection?: () => void; onExit?: () => void }) {
+export function EnvelopeStudio({ embedded = false, packCount = 1, onBatchOpen, onReveal, onCollection, onExit, reward, packName, packImage = "/envelopes/envelope-master-v1.webp" }: { embedded?: boolean; packCount?: number; onBatchOpen?: (sound: boolean) => Promise<void>; packName?: string; packImage?: string; reward?: { player: string; rarity: string }; onReveal?: () => void; onCollection?: () => void; onExit?: () => void }) {
   const Root = embedded ? "section" : "main";
   const [category, setCategory] = useState(0);
   const [phase, setPhase] = useState<Phase>("closed");
@@ -105,6 +105,12 @@ export function EnvelopeStudio({ embedded = false, onReveal, onCollection, onExi
   async function openEnvelope() {
     if (opening.current) return;
     opening.current = true;
+    if (onBatchOpen) {
+      setPhase("opening");
+      try { await onBatchOpen(sound); }
+      finally { opening.current = false; }
+      return;
+    }
     chime("lacre");
     setLoading(true);
     const source = reward && envelopeImage(reward.player, reward.rarity);
@@ -161,11 +167,11 @@ export function EnvelopeStudio({ embedded = false, onReveal, onCollection, onExi
       </section>
       <section className={styles.experience} aria-label="Demonstração da abertura do envelope">
         <div className={styles.experienceTop}><span><span className={styles.dot} />{phase === "revealed" ? "REVELAÇÃO CONCLUÍDA" : "EXPERIMENTE A ABERTURA"}</span><button type="button" onClick={() => setSound(!sound)} aria-label={sound ? "Desligar som" : "Ligar som"} aria-pressed={sound}>{sound ? <Volume2 size={17} /> : <VolumeX size={17} />}</button></div>
-        {!onReveal && <div className={styles.tabs} role="group" aria-label="Variação visual do envelope">{categories.map((item, index) => <button type="button" key={item.id} aria-pressed={category === index} disabled={phase === "opening"} onClick={() => reset(index)}>{item.name}</button>)}</div>}
+        {!onReveal && !onBatchOpen && <div className={styles.tabs} role="group" aria-label="Variação visual do envelope">{categories.map((item, index) => <button type="button" key={item.id} aria-pressed={category === index} disabled={phase === "opening"} onClick={() => reset(index)}>{item.name}</button>)}</div>}
         <div className={styles.stage}>
           <div className={styles.halo} aria-hidden="true" />
           <div className={styles.rings} aria-hidden="true" />
-          <div className={styles.revealCard} aria-hidden={phase === "closed"} data-side={back ? "back" : "front"}>
+          {!onBatchOpen && <div className={styles.revealCard} aria-hidden={phase === "closed"} data-side={back ? "back" : "front"}>
             <div className="envelope-cardInspect" role="button" tabIndex={phase === "revealed" ? 0 : -1} aria-label={`Carta ${back ? "verso" : "frente"}. Arraste para inclinar; use as setas para mudar o ângulo e Enter para virar.`}
               style={{ transform: `rotateX(${tilt.x}deg) rotateY(${tilt.y}deg)` }}
               onPointerDown={event => { if (phase !== "revealed") return; cardDrag.current = { id: event.pointerId, x: event.clientX, y: event.clientY }; event.currentTarget.setPointerCapture(event.pointerId); }}
@@ -178,10 +184,17 @@ export function EnvelopeStudio({ embedded = false, onReveal, onCollection, onExi
             </div>
             <span className="envelope-cardReflection" aria-hidden="true" style={{ background: `radial-gradient(ellipse at ${50 + tilt.y * 1.5}% ${35 + tilt.x * 1.5}%, #fff6, transparent 65%)` }} />
             </div>
-          </div>
-          <button type="button" className={styles.pack} disabled={phase !== "closed" || loading} aria-label="Abrir envelope de demonstração. Também é possível arrastar o lacre para a direita." onClick={() => openEnvelope()}
+          </div>}
+          <button type="button" className={styles.pack} disabled={phase !== "closed" || loading} aria-label={packCount > 1 ? "Abrir pacotinhos" : "Abrir pacotinho"} onClick={() => openEnvelope()}
             onPointerDown={event => { pointer.current = event.clientX; event.currentTarget.setPointerCapture(event.pointerId); }}
             onPointerUp={event => { if (pointer.current !== null && event.clientX - pointer.current > 45) openEnvelope(); pointer.current = null; }} onPointerCancel={() => { pointer.current = null; }}>
+            {packCount > 1 && <span className="envelope-packQueue" aria-hidden="true">
+              {Array.from({length: Math.min(packCount - 1, 31)}, (_, i) => {
+                const depth = (i + 1) / Math.max(8, Math.min(packCount - 1, 31));
+                return <Image key={i} src={packImage} alt="" fill sizes="240px" unoptimized
+                  style={{ zIndex: -i, transform: `translateY(${-depth * 12}%) scale(${1 - depth * .24})` }} />;
+              })}
+            </span>}
             <span className={styles.packBody}><Image src={packImage} alt="" fill sizes="270px" unoptimized /><span className={styles.foilSheen} />{!packImage.includes("-named-v2.") && <span className={styles.packArtwork}><small>{packName ? "PACOTINHO " + packName.toUpperCase() : edition.edition}</small><Image src="/brand/crest-v2.webp" width={110} height={128} alt="" unoptimized /><strong>{packName ? packName.toUpperCase() : <>ENVELOPES<br />DOS CARAS</>}</strong><span>COLECIONE GRANDES HISTÓRIAS</span><i>{edition.mark} / LEGENDS</i></span>}</span>
             <span className={styles.packSeal}><Image src={packImage} alt="" fill sizes="270px" unoptimized /><span>PUXE PARA ABRIR <ArrowRight size={12} /></span></span>
           </button>
@@ -190,9 +203,9 @@ export function EnvelopeStudio({ embedded = false, onReveal, onCollection, onExi
         </div>
         <div className={styles.controls}>
           <div className={styles.status} role="status" aria-live="polite">{phase === "revealed" ? <><Check size={16} /> {reward ? `${reward.player} · ${reward.rarity}` : "Messi Ouro · resultado fixo de demonstração"}</> : <><Sparkles size={16} />{phase === "opening" ? "Abrindo seu envelope" : "Deslize o lacre ou toque para abrir"}</>}</div>
-          {phase === "closed" && <button type="button" disabled={loading} className={styles.primary} onClick={() => openEnvelope()}>{loading ? "Preparando sua figurinha…" : "Abrir pacotinho"} <ArrowRight size={18} /></button>}
+          {phase === "closed" && <button type="button" disabled={loading} className={styles.primary} onClick={() => openEnvelope()}>{loading ? "Preparando sua figurinha…" : packCount > 1 ? "Abrir pacotinhos" : "Abrir pacotinho"} <ArrowRight size={18} /></button>}
           {imageError && <p role="alert">{imageError}</p>}
-          {phase === "opening" && <button type="button" className={styles.secondary} onClick={finish}>Pular animação <ChevronRight size={18} /></button>}
+          {phase === "opening" && !onBatchOpen && <button type="button" className={styles.secondary} onClick={finish}>Pular animação <ChevronRight size={18} /></button>}
           {phase === "revealed" && <div className={styles.resultButtons}><button type="button" className={styles.primary} onClick={() => onCollection ? onCollection() : collection.current?.showModal()}>{onCollection ? "Ver minha coleção" : "Ver coleção de exemplo"} <Layers3 size={17} /></button><button type="button" className={styles.replay} onClick={() => onExit ? onExit() : reset()}><RotateCcw size={16} /> {onExit ? "Voltar aos meus envelopes" : "Abrir novamente"}</button></div>}
           {phase === "revealed" && <div className="envelope-inspectControls"><p>Arraste a carta para explorar os reflexos e o ângulo.</p><button type="button" className={styles.secondary} onClick={() => { setBack(value => !value); setTilt({ x: 0, y: 0 }); }}>Ver {back ? "frente" : "verso"} <RotateCcw size={16} /></button></div>}
         </div>

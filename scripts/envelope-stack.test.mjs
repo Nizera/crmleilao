@@ -44,15 +44,11 @@ test("10 Lendas e 15 Estrelas formam duas pilhas e um único gesto abre só a se
   });
   const rows = render().filter(n => n.props.className === "pack-inventory-card");
   assert.equal(rows.length, 2);
-  rows[0].props.onClick();
   render().find(n => n.props.children?.[0] === "Abrir todos (").props.onClick();
+  const studio = render().find(n => n.props.onBatchOpen);
+  assert.equal(studio.props.packCount, 10);
   assert.equal(calls, 0);
-  assert.equal(render().find(n => n.props.className === "pack-line-deck").props.children[0].length, 10);
-  const stack = render().find(n => n.props.className === "pack-line-seal");
-  const event = x => ({clientX: x, clientY: 0, pointerId: 1, currentTarget: {clientWidth: 160, setPointerCapture() {}}});
-  stack.props.onPointerDown(event(10)); stack.props.onPointerUp(event(18));
-  assert.equal(calls, 0);
-  stack.props.onPointerDown(event(10)); stack.props.onPointerUp(event(90));
+  await studio.props.onBatchOpen(false);
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(calls, 1);
   assert.ok(render().some(n => n.type === "b" && n.props.children[1] === 10));
@@ -61,6 +57,6 @@ test("10 Lendas e 15 Estrelas formam duas pilhas e um único gesto abre só a se
 test("um pacote leva direto à abertura individual", () => {
   const opened = [];
   const render = componentHarness(() => assert.fail("abertura em lote inesperada"), 1, id => opened.push(id));
-  render().find(n => n.props.className === "pack-inventory-card").props.onClick();
+  render().find(n => n.props.children === "Abrir pacotinho").props.onClick();
   assert.deepEqual(opened, ["0"]);
 });
