@@ -81,18 +81,30 @@ const storeGroups = [{
     { title: "Configurações", url: "/admin/fidelidade/configuracao", icon: Award },
   ],
 }];
+const envelopeGroups = [
+  { label: "Operação", items: [
+    { title: "Visão geral", url: "/admin/pacotinhos/visao-geral", icon: LayoutDashboard },
+    { title: "Compras", url: "/admin/pacotinhos/compras", icon: ShoppingCart },
+  ] },
+  { label: "Inventário", items: [
+    { title: "Figurinhas distribuídas", url: "/admin/pacotinhos/figurinhas", icon: Gift },
+  ] },
+  { label: "Sistema", items: [
+    { title: "Configurações", url: "/admin/pacotinhos/configuracao", icon: Settings },
+  ] },
+];
 const sections = [
   { id: "leilao", title: "Leilão", url: "/admin/dashboard", icon: Gavel },
   { id: "loja", title: "Loja", url: "/admin/fidelidade", icon: Store },
   { id: "rifa", title: "Rifa", url: "/admin/rifa/visao-geral", icon: Ticket },
-  { id: "pacotinhos", title: "Pacotinhos", url: "/admin/pacotinhos", icon: Package },
+  { id: "pacotinhos", title: "Pacotinhos", url: "/admin/pacotinhos/visao-geral", icon: Package },
 ];
 
 export function AdminSidebar(props: React.ComponentProps<typeof Sidebar>) {
   const pathname = usePathname();
   const section = pathname === "/admin/fidelidade" || pathname.startsWith("/admin/fidelidade/")
     ? "loja" : pathname.startsWith("/admin/pacotinhos") ? "pacotinhos" : pathname === "/admin/rifa" || pathname.startsWith("/admin/rifa/") ? "rifa" : "leilao";
-  const groups = section === "pacotinhos" ? [{ label: "Pacotinhos", items: [{ title: "Visão geral e gestão", url: "/admin/pacotinhos", icon: Package }, { title: "Relatórios de separação", url: "/admin/relatorios", icon: FileText }] }] : section === "loja" ? storeGroups : section === "rifa"
+  const groups = section === "pacotinhos" ? envelopeGroups : section === "loja" ? storeGroups : section === "rifa"
     ? [{ label: "Rifa", items: [{ title: "Visão geral", url: "/admin/rifa/visao-geral", icon: LayoutDashboard }, { title: "Campanhas", url: "/admin/rifa", icon: Ticket, exact: true }, { title: "Reservas", url: "/admin/rifa/reservas", icon: ShoppingCart }, { title: "Prêmios e separação", url: "/admin/rifa/premios", icon: Gift }, { title: "Configurações", url: "/admin/rifa/configuracao", icon: Settings }] }]
     : auctionGroups;
 
