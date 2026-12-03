@@ -68,7 +68,7 @@ const categories = [
 ] as const;
 type Phase = "closed" | "opening" | "revealed";
 
-export function EnvelopeStudio({ embedded = false, packCount = 1, onBatchOpen, onReveal, onCollection, onExit, reward, packName, packImage = "/envelopes/envelope-master-v1.webp" }: { embedded?: boolean; packCount?: number; onBatchOpen?: (sound: boolean) => Promise<void>; packName?: string; packImage?: string; reward?: { player: string; rarity: string }; onReveal?: () => void; onCollection?: () => void; onExit?: () => void }) {
+export function EnvelopeStudio({ embedded = false, packCount = 1, onOpenNext, nextPackName, onBatchOpen, onReveal, onCollection, onExit, reward, packName, packImage = "/envelopes/envelope-master-v1.webp" }: { embedded?: boolean; packCount?: number; onOpenNext?: () => void; nextPackName?: string; onBatchOpen?: (sound: boolean) => Promise<void>; packName?: string; packImage?: string; reward?: { player: string; rarity: string }; onReveal?: () => void; onCollection?: () => void; onExit?: () => void }) {
   const Root = embedded ? "section" : "main";
   const [category, setCategory] = useState(0);
   const [phase, setPhase] = useState<Phase>("closed");
@@ -169,6 +169,10 @@ export function EnvelopeStudio({ embedded = false, packCount = 1, onBatchOpen, o
         <div className={styles.experienceTop}><span><span className={styles.dot} />{phase === "revealed" ? "REVELAÇÃO CONCLUÍDA" : "EXPERIMENTE A ABERTURA"}</span><button type="button" onClick={() => setSound(!sound)} aria-label={sound ? "Desligar som" : "Ligar som"} aria-pressed={sound}>{sound ? <Volume2 size={17} /> : <VolumeX size={17} />}</button></div>
         {!onReveal && !onBatchOpen && <div className={styles.tabs} role="group" aria-label="Variação visual do envelope">{categories.map((item, index) => <button type="button" key={item.id} aria-pressed={category === index} disabled={phase === "opening"} onClick={() => reset(index)}>{item.name}</button>)}</div>}
         <div className={styles.stage}>
+          {onBatchOpen && phase === "opening" && <div className="envelope-batch-cards" aria-hidden="true">
+            {[0, 1, 2].slice(0, packCount).map(i => <Image key={i} src="/envelopes/card-back-v1.webp" alt="" width={150} height={200} unoptimized
+              style={{animationDelay: `${.68 + i * .105}s`, rotate: `${(i - 1) * 7}deg`}} />)}
+          </div>}
           <div className={styles.halo} aria-hidden="true" />
           <div className={styles.rings} aria-hidden="true" />
           {!onBatchOpen && <div className={styles.revealCard} aria-hidden={phase === "closed"} data-side={back ? "back" : "front"}>
@@ -191,8 +195,10 @@ export function EnvelopeStudio({ embedded = false, packCount = 1, onBatchOpen, o
             {packCount > 1 && <span className="envelope-packQueue" aria-hidden="true">
               {Array.from({length: Math.min(packCount - 1, 31)}, (_, i) => {
                 const depth = (i + 1) / Math.max(8, Math.min(packCount - 1, 31));
-                return <Image key={i} src={packImage} alt="" fill sizes="240px" unoptimized
-                  style={{ zIndex: -i, transform: `translateY(${-depth * 12}%) scale(${1 - depth * .24})` }} />;
+                return <span key={i} className="envelope-queue-unit" style={{ zIndex: -i, transform: `translateY(${-depth * 12}%) scale(${1 - depth * .24})` }}>
+                  <Image src={packImage} alt="" fill sizes="240px" unoptimized style={{animationDelay: `${depth * .45}s`}} />
+                  {phase === "opening" && <Image className="envelope-queue-seal" src={packImage} alt="" fill sizes="240px" unoptimized style={{animationDelay: `${depth * .45}s`}} />}
+                </span>;
               })}
             </span>}
             <span className={styles.packBody}><Image src={packImage} alt="" fill sizes="270px" unoptimized /><span className={styles.foilSheen} />{!packImage.includes("-named-v2.") && <span className={styles.packArtwork}><small>{packName ? "PACOTINHO " + packName.toUpperCase() : edition.edition}</small><Image src="/brand/crest-v2.webp" width={110} height={128} alt="" unoptimized /><strong>{packName ? packName.toUpperCase() : <>ENVELOPES<br />DOS CARAS</>}</strong><span>COLECIONE GRANDES HISTÓRIAS</span><i>{edition.mark} / LEGENDS</i></span>}</span>
@@ -206,7 +212,8 @@ export function EnvelopeStudio({ embedded = false, packCount = 1, onBatchOpen, o
           {phase === "closed" && <button type="button" disabled={loading} className={styles.primary} onClick={() => openEnvelope()}>{loading ? "Preparando sua figurinha…" : packCount > 1 ? "Abrir pacotinhos" : "Abrir pacotinho"} <ArrowRight size={18} /></button>}
           {imageError && <p role="alert">{imageError}</p>}
           {phase === "opening" && !onBatchOpen && <button type="button" className={styles.secondary} onClick={finish}>Pular animação <ChevronRight size={18} /></button>}
-          {phase === "revealed" && <div className={styles.resultButtons}><button type="button" className={styles.primary} onClick={() => onCollection ? onCollection() : collection.current?.showModal()}>{onCollection ? "Ver minha coleção" : "Ver coleção de exemplo"} <Layers3 size={17} /></button><button type="button" className={styles.replay} onClick={() => onExit ? onExit() : reset()}><RotateCcw size={16} /> {onExit ? "Voltar aos meus envelopes" : "Abrir novamente"}</button></div>}
+          {phase === "revealed" && <div className={styles.resultButtons}>{onOpenNext && <button type="button" className={styles.primary} onClick={onOpenNext}>
+            Abrir outro{nextPackName ? ` · ${nextPackName}` : ""} <ArrowRight size={17} /></button>}<button type="button" className={styles.primary} onClick={() => onCollection ? onCollection() : collection.current?.showModal()}>{onCollection ? "Ver minha coleção" : "Ver coleção de exemplo"} <Layers3 size={17} /></button><button type="button" className={styles.replay} onClick={() => onExit ? onExit() : reset()}><RotateCcw size={16} /> {onExit ? "Voltar aos meus envelopes" : "Abrir novamente"}</button></div>}
           {phase === "revealed" && <div className="envelope-inspectControls"><p>Arraste a carta para explorar os reflexos e o ângulo.</p><button type="button" className={styles.secondary} onClick={() => { setBack(value => !value); setTilt({ x: 0, y: 0 }); }}>Ver {back ? "frente" : "verso"} <RotateCcw size={16} /></button></div>}
         </div>
       </section>
