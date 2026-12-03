@@ -8,6 +8,7 @@ import { packs, drawEnvelopeReward, type Pack } from "@/lib/envelope-demo";
 import { envelopeImage } from "@/lib/envelope-images";
 import { EnvelopeStudio } from "@/components/concepts/envelope-studio";
 import { EnvelopeStack } from "./envelope-stack";
+import { EnvelopeRarities } from "./envelope-rarities";
 import "./envelope-client.css";
 
 const rewardSchema = z.object({ player: z.string(), rarity: z.string() });
@@ -180,15 +181,15 @@ export function ClientEnvelopeCollection({ customerId }: { customerId: string })
     {envelopes.length > 0 && <button className="client-envelope-clear" onClick={() => {
       if (window.confirm("Limpar os pacotinhos e descobertas desta simulação?")) { store.save([]); setActive(null); setMessage("Simulação limpa."); }
     }}><Trash2 size={14} /> Limpar simulação</button>}
-    <dialog ref={confirm} className="client-pack-checkout" aria-labelledby="pack-checkout-title">
+    <dialog ref={confirm} className="client-pack-checkout pack-buy-dialog" aria-labelledby="pack-checkout-title">
       <div className="client-checkout-header"><span>Seu pacotinho</span><button type="button" aria-label="Fechar detalhes" onClick={() => confirm.current?.close()}><X size={22} /></button></div>
-      <div className="client-checkout-product"><PackArtwork pack={pack} /><div><span className="client-checkout-eyebrow">PACOTINHOS DOS CARAS</span><h2 id="pack-checkout-title">{packs[pack].name}</h2><div className="client-pack-offer"><del className="client-pack-original">{packOffer(pack).original}</del><span className="client-pack-discount">−{packOffer(pack).discount}</span></div><strong>R$ {packs[pack].price}</strong><p>1 figurinha física por pacotinho</p></div></div>
-      <section className="client-checkout-chances"><h3>O que pode vir</h3><div>{["Lilás", "Bronze", "Prata", "Dourada"].map((rarity, index) => <div key={rarity} data-rarity={rarity}><span>{rarity}</span><strong>{packs[pack].chances[index]}%</strong></div>)}</div></section>
+      <div className="pack-buy-body"><div className="client-checkout-product"><PackArtwork pack={pack} /><div><span className="client-checkout-eyebrow">PACOTINHOS DOS CARAS</span><h2 id="pack-checkout-title">{packs[pack].name}</h2><div className="client-pack-offer"><del className="client-pack-original">{packOffer(pack).original}</del><span className="client-pack-discount">−{packOffer(pack).discount}</span></div><strong>R$ {packs[pack].price}</strong><p>1 figurinha física por pacotinho</p></div></div>
+      <EnvelopeRarities />
       <details className="client-checkout-players"><summary>Ver os {packs[pack].players.length} jogadores</summary><p>{packs[pack].players.join(" · ")}</p><small>Mesma chance entre os jogadores de cada raridade.</small></details>
       <div className="client-checkout-quantity"><span>Quantidade</span><div><button aria-label="Diminuir quantidade" disabled={quantity <= 1} onClick={() => setQuantity(q => q - 1)}>−</button><output aria-live="polite">{quantity}</output><button aria-label="Aumentar quantidade" disabled={quantity >= 10} onClick={() => setQuantity(q => q + 1)}>+</button></div></div>
-      <div className="client-checkout-total"><span>Total</span><strong>{money(Number(packs[pack].price.replace(",", ".")) * quantity)}</strong></div>
+      </div><div className="pack-buy-footer"><div className="client-checkout-total"><span>Total</span><strong>{money(Number(packs[pack].price.replace(",", ".")) * quantity)}</strong></div>
       <button className="client-envelope-add client-checkout-submit" onClick={buyDemo}>Confirmar compra de teste <ArrowRight size={18} /></button>
-      <p className="client-checkout-test">Gratuito nesta prévia. Após confirmar, seu pacote fica disponível em Para abrir.</p>
+      <p className="client-checkout-test">Gratuito nesta prévia. Após confirmar, seu pacote fica disponível em Para abrir.</p></div>
     </dialog>
   </div>;
 }

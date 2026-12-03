@@ -75,13 +75,12 @@
 .client-checkout-product > div > strong { font-size: 21px; }
 .client-checkout-product p { font-size: 10px; color: var(--muted-foreground); margin-top: 8px; }
 .client-checkout-chances h3 { font-size: 12px; font-weight: 700; margin-bottom: 10px; }
-.client-checkout-chances > div { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
-.client-checkout-chances > div > div { display: grid; gap: 5px; border: 1px solid #aa85c74d; background: #aa85c70a; border-radius: 10px; padding: 10px 5px; text-align: center; }
-.client-checkout-chances [data-rarity="Bronze"] { border-color: #b07c4f55; background: #b07c4f0a; }
-.client-checkout-chances [data-rarity="Prata"] { border-color: #9aa3ad55; background: #9aa3ad0a; }
-.client-checkout-chances [data-rarity="Dourada"] { border-color: #cfa44366; background: #cfa4430a; }
-.client-checkout-chances span { font-size: 10px; }
-.client-checkout-chances strong { font-size: 16px; }
+.client-checkout-chances ul { list-style:none; margin:0; padding:0; display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:5px }
+.client-checkout-chances li { display:grid; justify-items:center; gap:4px; padding:6px 2px; border:1px solid var(--border); border-radius:9px; font-size:11px }
+.client-checkout-chances svg { color:#aa85c7 }
+.client-checkout-chances [data-rarity="Bronze"] svg { color:#b07c4f }
+.client-checkout-chances [data-rarity="Prata"] svg { color:#9aa3ad }
+.client-checkout-chances [data-rarity="Dourado"] svg { color:#cfa443 }
 .client-checkout-players { margin: 18px 0; font-size: 12px; }
 .client-checkout-players summary { cursor: pointer; padding: 8px 0; }
 .client-checkout-players p, .client-checkout-players small { display: block; font-size: 11px; line-height: 1.8; color: var(--muted-foreground); margin-top: 8px; }
@@ -268,4 +267,23 @@
 @media(prefers-reduced-motion:reduce) {
  .envelope-batch-cards,.envelope-queue-seal { display:none }
  .pack-stack-reward,.envelope-studio[data-phase=opening] .envelope-queue-unit img { animation:none }
+}
+
+html:has(.client-pack-checkout[open]),body:has(.client-pack-checkout[open]) { overflow:hidden }
+.pack-buy-dialog[open] { display:flex; flex-direction:column; box-sizing:border-box; overflow:hidden; max-height:calc(100dvh - env(safe-area-inset-top) - 12px); gap:8px }
+.pack-buy-dialog .client-checkout-header { flex:none; padding-bottom:6px }
+.pack-buy-body { min-height:0; overflow-y:auto; overscroll-behavior:contain }
+.pack-buy-dialog .client-checkout-product { padding:4px 0 10px; grid-template-columns:66px minmax(0,1fr); gap:14px }
+.pack-buy-dialog .client-checkout-product img { display:block; width:100%; height:88px; object-fit:contain }
+.pack-buy-dialog .client-checkout-product h2 { margin:2px 0; font-size:22px }
+.pack-buy-dialog .client-checkout-product p,.pack-buy-dialog .client-pack-offer { margin-top:2px }
+.pack-buy-dialog .client-checkout-chances h3 { margin-bottom:4px }
+.pack-buy-dialog .client-checkout-players { margin:4px 0 }
+.pack-buy-dialog .client-checkout-quantity { padding:5px 0 }
+.pack-buy-footer { flex:none; border-top:1px solid var(--border) }
+.pack-buy-footer .client-checkout-total { padding:4px 0; border:0 }
+.pack-buy-footer .client-checkout-test { margin:3px 0; line-height:1.3 }
+.pack-buy-dialog .client-checkout-submit { min-height:44px }
+@media (max-height:440px) {
+  .pack-buy-dialog[open] { padding-block:6px max(6px,env(safe-area-inset-bottom)); gap:3px }
 }
