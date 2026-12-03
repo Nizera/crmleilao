@@ -1,11 +1,12 @@
 "use client";
 
 import Image from "next/image";
+import { useEnvelopeSound } from "@/components/client/envelope-sound-preference";
 import { envelopePackImage } from "@/lib/envelope-pack-image";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { ArrowRight, Check, ChevronRight, Layers3, Package, RotateCcw, ShieldCheck, Sparkles, Volume2, VolumeX, X } from "lucide-react";
-import { envelopeImage } from "@/lib/envelope-images";
+import { envelopeRewardImage } from "@/lib/envelope-reward-image";
 import { playEnvelopeSound } from "../client/envelope-sound";
 import "./envelope-studio.css";
 
@@ -75,7 +76,7 @@ export function EnvelopeStudio({ embedded = false, packCount = 1, onOpenNext, ne
   const [phase, setPhase] = useState<Phase>("closed");
   const [loading, setLoading] = useState(false);
   const [imageError, setImageError] = useState("");
-  const [sound, setSound] = useState(true);
+  const [sound, setSound] = useEnvelopeSound();
   const [tilt, setTilt] = useState({ x: 0, y: 0 });
   const [back, setBack] = useState(false);
   const cardDrag = useRef<{ id: number; x: number; y: number } | null>(null);
@@ -114,7 +115,7 @@ export function EnvelopeStudio({ embedded = false, packCount = 1, onOpenNext, ne
     }
     chime("lacre");
     setLoading(true);
-    const source = reward && envelopeImage(reward.player, reward.rarity);
+    const source = reward && envelopeRewardImage(reward.player, reward.rarity);
     if (reward && !source) {
       opening.current = false;
       setLoading(false);
@@ -185,7 +186,7 @@ export function EnvelopeStudio({ embedded = false, packCount = 1, onOpenNext, ne
               onKeyDown={event => { if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Enter", " ", "Escape"].includes(event.key)) event.preventDefault(); if (event.key === "Enter" || event.key === " ") setBack(value => !value); if (event.key === "Escape") setTilt({ x: 0, y: 0 }); if (event.key.startsWith("Arrow")) setTilt(value => ({ x: Math.max(-26, Math.min(26, value.x + (event.key === "ArrowUp" ? 6 : event.key === "ArrowDown" ? -6 : 0))), y: Math.max(-26, Math.min(26, value.y + (event.key === "ArrowRight" ? 6 : event.key === "ArrowLeft" ? -6 : 0))) })); }}>
             <div className={styles.cardSpinner}>
               <div className={styles.cardBack}><Image src="/envelopes/card-back-v1.webp" alt="" fill sizes="230px" unoptimized /><Image className={styles.backCrest} src="/brand/crest-v2.webp" width={92} height={106} alt="" unoptimized /><span>OS CARAS DAS LEGENDS</span></div>
-              <div className={styles.cardFront}><div className={styles.rarity}>{reward?.rarity ?? "OURO"} · {reward ? "REVELADA" : "EXEMPLO VISUAL"}</div><div className={styles.cardPhoto}><Image src={reward ? envelopeImage(reward.player, reward.rarity) ?? "/envelopes/card-back-v1.webp" : "/landing/arremates/messi-ouro.webp"} alt={reward ? reward.player + " " + reward.rarity : "Foto de referência: figurinha Messi Ouro"} fill sizes="230px" unoptimized /></div><strong>{reward?.player ?? "Lionel Messi"}</strong><small>{reward ? packName : "Foto real do nosso acervo"}</small></div>
+              <div className={styles.cardFront}><div className={styles.rarity}>{reward?.rarity ?? "OURO"} · {reward ? "REVELADA" : "EXEMPLO VISUAL"}</div><div className={styles.cardPhoto}><Image src={reward ? envelopeRewardImage(reward.player, reward.rarity) : "/landing/arremates/messi-ouro.webp"} alt={reward ? reward.player + " " + reward.rarity : "Foto de referência: figurinha Messi Ouro"} fill sizes="230px" unoptimized /></div><strong>{reward?.player ?? "Lionel Messi"}</strong><small>{reward ? packName : "Foto real do nosso acervo"}</small></div>
             </div>
             <span className="envelope-cardReflection" aria-hidden="true" style={{ background: `radial-gradient(ellipse at ${50 + tilt.y * 1.5}% ${35 + tilt.x * 1.5}%, #fff6, transparent 65%)` }} />
             </div>

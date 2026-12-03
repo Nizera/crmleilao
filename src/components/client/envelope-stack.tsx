@@ -1,15 +1,17 @@
 "use client";
 import { EnvelopeStudio } from "@/components/concepts/envelope-studio";
 import Image from "next/image";
+import { EnvelopeRewardPhoto } from "./envelope-reward-photo";
+import { useEnvelopeSound } from "@/components/client/envelope-sound-preference";
 import { envelopePackImage } from "@/lib/envelope-pack-image";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { envelopeImage } from "@/lib/envelope-images";
+import { envelopeRewardImage } from "@/lib/envelope-reward-image";
 import { playEnvelopeSound } from "./envelope-sound";
 
 type Item = { id: string; type: string; name: string; image: string };
 type Reward = { player: string; rarity: string };
-export function EnvelopeStack({ items, single, batch, empty }: {
-  items: Item[]; single: (id: string) => void; batch: (ids: string[]) => Promise<Reward[]>; empty: ReactNode;
+export function EnvelopeStack({ items, single, batch, empty, onCollection }: {
+  items: Item[]; single: (id: string) => void; batch: (ids: string[]) => Promise<Reward[]>; empty: ReactNode; onCollection?: () => void;
 }) {
   const groups = new Map<string, Item[]>();
   for (const item of items) {
@@ -20,7 +22,7 @@ export function EnvelopeStack({ items, single, batch, empty }: {
   const [results, setResults] = useState<Reward[]>([]);
   const [shown, show] = useState(0);
   const [busy, setBusy] = useState(false);
-  const [sound, setSound] = useState(true);
+  const [sound, setSound] = useEnvelopeSound();
   const [error, setError] = useState("");
   const screen = useRef<HTMLDivElement>(null);
   const lock = useRef(false);
@@ -42,7 +44,7 @@ export function EnvelopeStack({ items, single, batch, empty }: {
   }
   async function openAll(withSound: boolean) {
     if (lock.current || selection.length < 2) return;
-    setSound(withSound);
+    setError(""); setSound(withSound);
     lock.current = true; setBusy(true);
     if (withSound) {
       try {
@@ -69,6 +71,10 @@ export function EnvelopeStack({ items, single, batch, empty }: {
     const entry = tally.get(key);
     if (entry) entry.count++; else tally.set(key, { reward, count: 1 });
   }
+  useEffect(() => {
+    const next = results[shown];
+    if (next) {const image = new window.Image(); image.src = envelopeRewardImage(next.player,next.rarity);}
+  }, [results,shown]);
   const latest = results[shown - 1];
   if (!selection.length) return items.length ? <div className="pack-inventory">{Array.from(groups, ([key, group]) =>
     <article className="pack-inventory-card" key={key}>
@@ -84,18 +90,24 @@ export function EnvelopeStack({ items, single, batch, empty }: {
     <button className="client-envelope-back" disabled={busy} onClick={() => {select([]); setResults([]);}}>← Meus pacotinhos</button>
     {!results.length && !error && <EnvelopeStudio embedded packName={selection[0].name}
       packImage={selection[0].image} packCount={selection.length} onBatchOpen={openAll} />}
-    {error && <p role="alert">{error}</p>}
+    {error && <div className="client-envelope-empty"><p role="alert">{error}</p>
+      <button disabled={busy} className="client-envelope-add" onClick={() => void openAll(sound)}>Retomar abertura</button>
+      <p>Os pacotes já abertos mantêm as mesmas figurinhas.</p></div>}
     {results.length > 0 && <div className="pack-stack-actions">
           {latest && shown <= results.length && <div key={shown} className="pack-stack-reward" data-rarity={latest.rarity}>
-            <Image unoptimized src={envelopeImage(latest.player, latest.rarity) ?? "/envelopes/card-back-v1.webp"} alt="" width={184} height={250}/>
+            <EnvelopeRewardPhoto player={latest.player} rarity={latest.rarity} width={184} height={250} />
             <strong>{latest.player}</strong><span>{latest.rarity} · {shown}/{results.length}</span></div>}
           {results.length >= shown && <button onClick={() => show(results.length + 1)}>Ver resumo</button>}
           {results.length > 0 && shown > results.length && <div className="pack-result-grid">
             {Array.from(tally, ([key, {reward, count}]) => <article key={key}>
-              <Image unoptimized src={envelopeImage(reward.player, reward.rarity) ?? "/envelopes/card-back-v1.webp"}
-                alt="" width={96} height={132} />
+              <EnvelopeRewardPhoto player={reward.player} rarity={reward.rarity} thumbnail width={96} height={132} />
               <strong>{reward.player}</strong><span>{reward.rarity} <b>×{count}</b></span>
             </article>)}</div>}
+    </div>}
+    {results.length > 0 && shown > results.length && <div className="pack-stack-actions">
+      {onCollection && <button className="client-envelope-add" onClick={onCollection}>Ver coleção</button>}
+      <button className="pack-open-one" onClick={() => {select([]); setResults([]);}}>
+        {items.length ? "Abrir mais" : "Meus pacotinhos"}</button>
     </div>}
   </div>;
 }

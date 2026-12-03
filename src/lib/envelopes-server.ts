@@ -68,23 +68,46 @@ export async function loadEnvelopePanel(customerId: string): Promise<EnvelopePan
     db.rpc("envelope_freight_quote", { p_customer: customerId, p_day: nextShippingDate(spToday()) }),
   ]);
   if (settings.error || catalog.error || freight.error) throw new Error("Não foi possível carregar os pacotinhos. Confira a instalação do módulo.");
-  const orders: EnvelopeOrder[] = [], units: EnvelopeUnit[] = [];
-  // Paginate so opening history is not silently truncated at the PostgREST limit.
+  const ready: EnvelopeUnit[] = [];
   for (let from = 0; ; from += 500) {
-    const result = await db.from("envelope_orders").select("*").eq("customer_id", customerId).order("created_at", { ascending: false }).order("id").range(from, from + 499);
+    const result = await db.from("envelope_units").select(unitSelect).eq("customer_id", customerId)
+      .is("opened_at", null).eq("order.status", "paid").order("created_at", {ascending:false}).order("id").range(from, from + 499);
     if (result.error) throw result.error;
-    orders.push(...result.data as EnvelopeOrder[]);
+    ready.push(...result.data as unknown as EnvelopeUnit[]);
     if (result.data.length < 500) break;
   }
-  for (let from = 0; ; from += 500) {
-    const result = await db.from("envelope_units").select("*,order:envelope_orders(*),logistics:logistics_pending(moved_at,shipment_id,shipping_date,cancelled_at,shipment:shipments(status,tracking_code))")
-      .eq("customer_id", customerId).order("created_at", { ascending: false }).order("id").range(from, from + 499);
-    if (result.error) throw result.error;
-    units.push(...result.data as unknown as EnvelopeUnit[]);
-    if (result.data.length < 500) break;
-  }
-  return { enabled: access.sales_enabled, pilot: access.pilot_only, catalog: catalog.data, orders, units, freight: freight.data };
+  const [orders, collection, shipping] = await Promise.all([
+    loadEnvelopeOrdersPage(customerId, 0), loadEnvelopeCollectionPage(customerId, 0),
+    db.from("logistics_pending").select("id", {count:"exact", head:true}).eq("customer_id",customerId)
+      .eq("source_kind","envelope").is("shipment_id",null).is("cancelled_at",null),
+  ]);
+  if (shipping.error) throw shipping.error;
+  return { enabled: access.sales_enabled, pilot: access.pilot_only, catalog: catalog.data,
+    orders:orders.items, ordersTotal:orders.total, units:[...ready,...collection.items],
+    collectionTotal:collection.total, hasShipping:ready.length > 0 || (shipping.count ?? 0) > 0, freight: freight.data };
 }
+const unitSelect = "*,order:envelope_orders!inner(id,code,catalog_id,snapshot,amount_cents,quantity,status),logistics:logistics_pending(moved_at,shipment_id,shipping_date,cancelled_at,shipment:shipments(status,tracking_code))";
+export async function loadEnvelopeUnits(customerId: string, ids: string[]): Promise<EnvelopeUnit[]> {
+  const {data,error} = await createAdminClient().from("envelope_units").select(unitSelect).eq("customer_id",customerId).in("id",ids);
+  if (error) throw error;
+  return data as unknown as EnvelopeUnit[];
+}
+export async function loadEnvelopeOrdersPage(customerId: string, offset: number) {
+  const {data,error,count} = await createAdminClient().from("envelope_orders").select("*",{count:"exact"})
+    .eq("customer_id",customerId).order("created_at",{ascending:false}).order("id").range(offset,offset+19);
+  if (error) throw error;
+  return {items:data as EnvelopeOrder[],total:count ?? 0};
+}
+export async function loadEnvelopeCollectionPage(customerId: string, offset: number, search = "") {
+  let query = createAdminClient().from("envelope_units").select(unitSelect,{count:"exact"})
+    .eq("customer_id",customerId).not("opened_at","is",null);
+  const term = search.replace(/[%_,().]/g, " ").trim();
+  if (term) query = query.or(`player.ilike.%${term}%,rarity.ilike.%${term}%`);
+  const {data,error,count} = await query.order("opened_at",{ascending:false}).order("id").range(offset,offset+23);
+  if (error) throw error;
+  return {items:data as unknown as EnvelopeUnit[],total:count ?? 0};
+}
+
 export async function reconcileEnvelopePayments(budget = 10000) {
   const db = createAdminClient(), start = Date.now(); let checked = 0, failed = 0;
   const { data, error } = await db.from("envelope_orders").select("*").in("status", ["creating", "pending", "review"]).order("created_at").limit(20);

@@ -1,12 +1,12 @@
 "use client";
 
 import Image from "next/image";
+import { EnvelopeRewardPhoto } from "./envelope-reward-photo";
 import { envelopePackImage } from "@/lib/envelope-pack-image";
 import { useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { z } from "zod";
 import { ArrowRight, Package, PackageOpen, Search, Sparkles, Trash2, X } from "lucide-react";
 import { packs, drawEnvelopeReward, type Pack } from "@/lib/envelope-demo";
-import { envelopeImage } from "@/lib/envelope-images";
 import { EnvelopeStudio } from "@/components/concepts/envelope-studio";
 import { EnvelopeStack } from "./envelope-stack";
 import { EnvelopeRarities } from "./envelope-rarities";
@@ -150,7 +150,7 @@ export function ClientEnvelopeCollection({ customerId }: { customerId: string })
     </section> : tab === "envelopes" ? <section>
       <div className="client-envelope-toolbar"><h2>Seus pacotinhos</h2><button className="client-envelope-textButton" onClick={() => setTab("catalog")}>Escolher mais</button></div>
       <EnvelopeStack items={unopened.map(e => ({ id: e.id, type: e.pack ?? "lendas", ...packs[e.pack ?? "lendas"] }))}
-        single={startOpening} batch={async ids => {
+        single={startOpening} onCollection={() => setTab("collection")} batch={async ids => {
           const wanted = new Set(ids);
           const rewards: { player: string; rarity: string }[] = [];
           const openedAt = new Date().toISOString();
@@ -171,7 +171,7 @@ export function ClientEnvelopeCollection({ customerId }: { customerId: string })
       {matching.length ? <div className="client-envelope-ownedGrid">{matching.map(e => {
         const reward = rewardOf(e);
         return <article className="client-envelope-found" key={e.id} data-rarity={reward.rarity}>
-          <div className="client-envelope-foundPhoto"><Image unoptimized src={envelopeImage(reward.player, reward.rarity) ?? "/envelopes/card-back-v1.webp"} width={580} height={768} alt={reward.player + " " + reward.rarity} /></div>
+          <div className="client-envelope-foundPhoto"><EnvelopeRewardPhoto player={reward.player} rarity={reward.rarity} thumbnail width={580} height={768} /></div>
           <div className="client-envelope-foundBody"><span className="client-envelope-rarity">{reward.rarity}</span><h3>{reward.player}</h3>
             <p>{packs[e.pack ?? "lendas"].name} · {date(e.openedAt!)}</p>
           </div>

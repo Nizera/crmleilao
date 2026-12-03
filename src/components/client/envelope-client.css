@@ -285,3 +285,11 @@ html:has(.client-pack-checkout[open]),body:has(.client-pack-checkout[open]) { ov
 }
 
 .client-checkout-chances .envelope-rarity-icon { display:block; width:28px; height:28px; object-fit:contain; }
+
+.client-envelope-foundPhoto:has(img) { background:linear-gradient(100deg,var(--muted),var(--card),var(--muted)); }
+.client-envelope-search { width:auto; max-width:100%; }
+.client-envelope-search button { font-size:12px; font-weight:650; cursor:pointer }
+.pack-open-one { min-height:44px }
+
+.envelope-photo-status { font-size:11px; line-height:1.4; color:var(--muted-foreground); text-align:center; padding:6px }
+.client-envelope-foundPhoto>.envelope-photo-status { inset:0; background:transparent; color:var(--muted-foreground); display:grid; place-items:center; font-size:11px }

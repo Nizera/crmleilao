@@ -1,0 +1,47 @@
+import fs from "node:fs";
+import vm from "node:vm";
+import test from "node:test";
+import assert from "node:assert/strict";
+import ts from "typescript";
+const compile=path=>ts.transpileModule(fs.readFileSync(path,"utf8"),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+function server() {
+  const calls=[];
+  const db={rpc:async()=>({data:{status:"due"},error:null}),from(table){
+    let offset=0,end=0,head=false,ready=false;
+    const q={
+      select(fields,opts){head=!!opts?.head;return q},
+      eq(){return q},not(){return q},or(){return q},
+      is(key){if(key==="opened_at")ready=true;return q},
+      order(){return q},range(a,b){offset=a;end=b;return q},
+      single:async()=>({data:table==="envelope_settings"?{enabled:true}:[],error:null}),
+      then(resolve) {
+        calls.push({table,offset,end,ready});
+        const total=table==="envelope_orders"?45:table==="logistics_pending"?1:ready?3:50;
+        const data=table==="envelope_catalog"?[]:head?null:Array.from({length:Math.min(total-offset,end-offset+1)},(_,i)=>({id:String(offset+i),opened_at:ready?null:"2026-12-01"}));
+        return Promise.resolve({data,count:total,error:null}).then(resolve);
+      },
+    };return q;
+  }};
+  const exports={};vm.runInNewContext(compile("src/lib/envelopes-server.ts"),{exports,require:n=>({
+    "@/lib/supabase/admin":{createAdminClient:()=>db},
+    "@/lib/envelope-access-server":{requireEnvelopeAccess:async()=>({sales_enabled:true})},
+    "@/lib/lots":{nextShippingDate:()=>""},"@/lib/dates":{spToday:()=>""},
+  }[n]??{}),Date,AbortSignal});
+  return {exports,calls};
+}
+test("histórico inicial limitado e próxima página sem perder unidades para abrir",async()=>{
+ const {exports:s,calls}=server();const panel=await s.loadEnvelopePanel("owner");
+ assert.equal(panel.orders.length,20);assert.equal(panel.ordersTotal,45);
+ assert.equal(panel.collectionTotal,50);assert.equal(panel.units.length,27);
+ const page=await s.loadEnvelopeCollectionPage("owner",24);
+ assert.equal(page.items[0].id,"24");assert.equal(page.items.length,24);
+ assert.ok(calls.some(c=>c.ready&&c.end===499));
+ assert.equal(calls.filter(c=>c.table==="envelope_orders").length,1);
+});
+test("mesclar resultado repetido mantém uma única unidade e preserva histórico carregado",()=>{
+ const ex={};vm.runInNewContext(compile("src/lib/envelopes.ts"),{exports:ex});
+ const current=[{id:"a",opened_at:null},{id:"b",opened_at:"old"}];
+ const opened=[{id:"a",opened_at:"now"}];
+ const once=ex.mergeEnvelopeUnits(current,opened), twice=ex.mergeEnvelopeUnits(once,opened);
+ assert.equal(twice.length,2);assert.equal(twice[0].opened_at,"now");assert.equal(twice[1].id,"b");
+});
