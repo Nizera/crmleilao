@@ -1,6 +1,7 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { revalidatePath } from 'next/cache';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { reconcileEnvelopePayments } from '@/lib/envelopes-server';
 import { reconcileStoreOrders } from '@/lib/store-server';
 import { reconcileRafflePayments } from '@/lib/raffles-server';
 import { reconcileShipmentCosts } from '@/lib/shipments-server';
@@ -19,6 +20,8 @@ export async function GET(request: Request) {
     if(expiration.error) throw new Error('Caracoins expiration unavailable');
     const result = await reconcileStoreOrders();
     // Reaproveita a chamada diária; o webhook continua sendo a confirmação imediata.
+    const envelopeBudget = Math.min(8000, 53000 - (Date.now() - started));
+    const envelopes = envelopeBudget > 1500 ? await reconcileEnvelopePayments(envelopeBudget).catch(() => ({checked:0,failed:1})) : {checked:0,failed:0};
     const remaining = 53000 - (Date.now() - started);
     const raffles = remaining > 1500 ? await reconcileRafflePayments(Math.min(18000, remaining)) : { checked: 0, failed: 0 };
     const freightBudget = Math.min(12000, 53000 - (Date.now() - started));
@@ -28,7 +31,9 @@ export async function GET(request: Request) {
     revalidatePath('/painel/rifas', 'layout');
     revalidatePath('/admin/rifa', 'layout');
     revalidatePath('/admin/envios');
-    return Response.json({ ...result, raffles, shipments });
+    revalidatePath('/admin/pacotinhos');
+    revalidatePath('/painel/envelopes');
+    return Response.json({ ...result, raffles, shipments, envelopes });
   } catch {
     return Response.json({error:'reconciliation_unavailable'}, {status:503});
   }

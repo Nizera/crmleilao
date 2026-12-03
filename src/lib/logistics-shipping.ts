@@ -1,6 +1,6 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
-export type LogisticsShippingItem = { id: string; title: string; quantity: number; moved_at: string | null; source_kind: "raffle" | "replacement"; shipping_declared_value: number };
+export type LogisticsShippingItem = { id: string; title: string; quantity: number; moved_at: string | null; source_kind: "raffle" | "replacement" | "envelope"; shipping_declared_value: number };
 export async function listLogisticsShippingItems(customer: string, day: string): Promise<LogisticsShippingItem[]> {
   const { data, error } = await createAdminClient().from("logistics_pending")
     .select("id,title,quantity,moved_at,source_kind,shipping_declared_value")

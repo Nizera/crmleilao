@@ -5,6 +5,7 @@ import type { NextRequest } from "next/server";
 import { settleChargeByReference } from "@/lib/charges-server";
 import { getOrder, targetChargeStatus } from "@/lib/mercadopago";
 import { settleStoreMpOrder } from "@/lib/store-server";
+import { settleEnvelopePayment } from "@/lib/envelopes-server";
 import { settleRafflePayment } from "@/lib/raffles-server";
 
 /**
@@ -266,6 +267,19 @@ async function handle(
   }
 
   const target = targetChargeStatus(order.status, order.statusDetail);
+  if (order.externalReference?.startsWith("pack_")) {
+    try {
+      await settleEnvelopePayment(order);
+      revalidatePath("/painel/envelopes");
+      revalidatePath("/painel/caixa");
+      revalidatePath("/admin/pacotinhos");
+      revalidatePath("/admin/relatorios");
+      revalidatePath("/admin/envios");
+      return new Response(JSON.stringify({ ok: true }), { status: 200, headers: JSON_HEADERS });
+    } catch {
+      return new Response(JSON.stringify({ error: "retry" }), { status: 500, headers: JSON_HEADERS });
+    }
+  }
   if (order.externalReference?.startsWith("raffle_")) {
     try {
       await settleRafflePayment(order);

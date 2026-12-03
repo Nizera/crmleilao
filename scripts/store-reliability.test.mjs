@@ -34,13 +34,14 @@ test('Pix: ID preservado sem QR, UTC correto, retomada por GET e timeout propaga
 });
 
 test('Webhook: HMAC obrigatório, valor consultado no provedor e replay encaminhado com segurança',async()=>{
- let consulted=0,settled=0,raffleSettled=0,reference='shop_fixture';
- globalThis.__webhookAudit={getOrder:async()=>{consulted++;return {id:'ORD_fixture',externalReference:reference,status:'processed',statusDetail:'accredited',amount:10};},settleStoreMpOrder:async()=>{settled++;return {ok:true};},settleRafflePayment:async()=>{raffleSettled++;}};
+ let consulted=0,settled=0,raffleSettled=0,envelopeSettled=0,reference='shop_fixture';
+ globalThis.__webhookAudit={getOrder:async()=>{consulted++;return {id:'ORD_fixture',externalReference:reference,status:'processed',statusDetail:'accredited',amount:10};},settleStoreMpOrder:async()=>{settled++;return {ok:true};},settleRafflePayment:async()=>{raffleSettled++;},settleEnvelopePayment:async()=>{envelopeSettled++;}};
  let source=await read('../src/app/api/webhooks/mercadopago/[token]/route.ts');
  source=source.replace('import { revalidatePath, revalidateTag } from "next/cache";','const revalidatePath=()=>{};const revalidateTag=()=>{};')
   .replace('import { settleChargeByReference } from "@/lib/charges-server";','const settleChargeByReference=async()=>({ok:true});')
   .replace('import { getOrder, targetChargeStatus } from "@/lib/mercadopago";','const {getOrder}=globalThis.__webhookAudit;const targetChargeStatus=()=>"approved";')
   .replace('import { settleStoreMpOrder } from "@/lib/store-server";','const {settleStoreMpOrder}=globalThis.__webhookAudit;')
+  .replace('import { settleEnvelopePayment } from "@/lib/envelopes-server";','const {settleEnvelopePayment}=globalThis.__webhookAudit;')
   .replace('import { settleRafflePayment } from "@/lib/raffles-server";','const {settleRafflePayment}=globalThis.__webhookAudit;');
  const code=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
  const {POST}=await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`);
@@ -55,7 +56,8 @@ test('Webhook: HMAC obrigatório, valor consultado no provedor e replay encaminh
   assert.equal((await POST(request(signature),params)).status,200);assert.equal((await POST(request(signature),params)).status,200);
   assert.equal(consulted,2);assert.equal(settled,2); // idempotência financeira é exercitada no PostgreSQL.
   reference='raffle_fixture';assert.equal((await POST(request(signature),params)).status,200);assert.equal(raffleSettled,1);assert.equal(consulted,3);assert.equal(settled,2);
-  delete process.env.MP_WEBHOOK_SECRET;assert.equal((await POST(request(signature),params)).status,503);assert.equal(consulted,3);
+  reference='pack_fixture';assert.equal((await POST(request(signature),params)).status,200);assert.equal(envelopeSettled,1);assert.equal(consulted,4);assert.equal(settled,2);assert.equal(raffleSettled,1);
+  delete process.env.MP_WEBHOOK_SECRET;assert.equal((await POST(request(signature),params)).status,503);assert.equal(consulted,4);
  }finally{for(const [name,value]of [['MP_WEBHOOK_TOKEN',previous.token],['MP_WEBHOOK_SECRET',previous.secret]]){if(value===undefined)delete process.env[name];else process.env[name]=value;}delete globalThis.__webhookAudit;}
 });
 

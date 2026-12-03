@@ -10,6 +10,7 @@ import { ImageLightbox } from "@/components/client/image-lightbox";
 
 import { getSeparationReportAction, moveReportItemsToBoxesAction } from "@/app/actions/reports";
 import { handleStoreOrderAction } from "@/app/actions/store";
+import { handleEnvelopeLogisticsAction } from "@/app/actions/envelopes";
 import { boxRaffleAward } from "@/app/actions/raffles";
 import { handleLogisticsPendingAction } from "@/app/actions/logistics-pending";
 import { PrintButton } from "@/components/admin/reports/print-button";
@@ -375,7 +376,7 @@ export function SeparationReportView({ initialDate, initialReport }: Props) {
                   <p className="mt-1 whitespace-pre-wrap break-words text-xs">Motivo: {issue.reason}</p>
                   <p className="mt-1 text-xs">{movementLabel(issue.moved_at, issue.dispatched)}{issue.shipmentCode ? ` · Envio ${issue.shipmentCode}` : ""}</p>
                   {!issue.moved_at && !issue.dispatched && <Button variant="outline" size="sm" className="mt-2 print:hidden" disabled={isPending} onClick={() => startTransition(async () => {
-                    const result = issue.source_kind === "raffle" ? await boxRaffleAward(issue.id, Number(issue.shipping_declared_value ?? 0)) : await handleLogisticsPendingAction(issue.id, "box");
+                    const result = issue.source_kind === "raffle" ? await boxRaffleAward(issue.id, Number(issue.shipping_declared_value ?? 0)) : issue.source_kind === "envelope" ? await handleEnvelopeLogisticsAction(issue.id, "box") : await handleLogisticsPendingAction(issue.id, "box");
                     if (!result.ok) { toast.error(result.error); return; }
                     const refreshed = await getSeparationReportAction(date);
                     if (refreshed.ok) setReport(refreshed.data); else toast.error(refreshed.error);
