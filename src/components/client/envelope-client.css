@@ -255,4 +255,17 @@
 .pack-batch-screen { scroll-margin-top:6rem }
 .envelope-packQueue { position:absolute; inset:0; z-index:-1; pointer-events:none }
 .envelope-packQueue img { transform-origin:50% 0; object-fit:contain }
-.envelope-studio[data-phase=opening] .envelope-packQueue { opacity:0; transition:opacity .6s }
+ .envelope-queue-unit { position:absolute; inset:0; transform-origin:50% 0 }
+.envelope-studio[data-phase=opening] .envelope-queue-unit img { clip-path:inset(15% 0 0); animation:queue-wrapper 1.3s ease-in both }
+.envelope-studio[data-phase=opening] .envelope-queue-unit .envelope-queue-seal { clip-path:inset(0 0 85%); animation:queue-tear .8s ease-out both }
+.envelope-batch-cards { position:absolute; inset:12% 0 0; display:grid; place-items:center; pointer-events:none; z-index:2 }
+.envelope-batch-cards img { grid-area:1/1; height:62%; width:auto; object-fit:contain; animation:queue-card 1.35s cubic-bezier(.18,.65,.22,1) both }
+.pack-stack-reward { animation:queue-reveal .5s ease-out both }
+@keyframes queue-tear { 0%,15% {translate:0 0; opacity:1} 100% {translate:18% -23%;rotate:9deg;opacity:0} }
+@keyframes queue-wrapper { 0%,30% {translate:0 0;opacity:1} 100% {translate:0 45%;opacity:0} }
+@keyframes queue-card { from {opacity:0;transform:translateY(38%) scale(.8)} 48% {opacity:1} to {opacity:1;transform:translateY(-8%) scale(1)} }
+@keyframes queue-reveal { from {opacity:0;transform:perspective(650px) rotateY(-28deg) translateY(10px)} to {opacity:1;transform:none} }
+@media(prefers-reduced-motion:reduce) {
+ .envelope-batch-cards,.envelope-queue-seal { display:none }
+ .pack-stack-reward,.envelope-studio[data-phase=opening] .envelope-queue-unit img { animation:none }
+}

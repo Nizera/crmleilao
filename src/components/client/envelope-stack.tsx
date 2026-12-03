@@ -29,11 +29,11 @@ export function EnvelopeStack({ items, single, batch, empty }: {
   }, [selection]);
   useEffect(() => () => { void audio.current?.close().catch(() => {}); }, []);
   useEffect(() => {
-    if (shown >= results.length) return;
+    if (!results.length || shown > results.length) return;
     const timer = setTimeout(() => {
-      if (sound && audio.current) playEnvelopeSound(audio.current, results[shown].rarity);
+      if (shown < results.length && sound && audio.current) playEnvelopeSound(audio.current, results[shown].rarity);
       show(shown + 1);
-    }, shown === 0 ? 100 : 650);
+    }, shown === 0 ? 40 : 1300);
     return () => clearTimeout(timer);
   }, [results, shown, sound]);
   function choose(group: Item[]) {
@@ -54,10 +54,10 @@ export function EnvelopeStack({ items, single, batch, empty }: {
       const motion = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       const [rewards] = await Promise.all([
         batch(selection.map(item => item.id)),
-        motion ? new Promise<void>(resolve => setTimeout(resolve, 680)) : Promise.resolve(),
+        motion ? new Promise<void>(resolve => setTimeout(resolve, 2350)) : Promise.resolve(),
       ]);
       setResults(rewards);
-      if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) show(rewards.length);
+      if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) show(rewards.length + 1);
     }
     catch (e) { setError(e instanceof Error ? e.message : "Confira sua coleção e os pacotes restantes."); }
     finally { lock.current = false; setBusy(false); }
@@ -85,11 +85,11 @@ export function EnvelopeStack({ items, single, batch, empty }: {
       packImage={selection[0].image} packCount={selection.length} onBatchOpen={openAll} />}
     {error && <p role="alert">{error}</p>}
     {results.length > 0 && <div className="pack-stack-actions">
-          {latest && shown < results.length && <div key={shown} className="pack-stack-reward" data-rarity={latest.rarity}>
+          {latest && shown <= results.length && <div key={shown} className="pack-stack-reward" data-rarity={latest.rarity}>
             <Image unoptimized src={envelopeImage(latest.player, latest.rarity) ?? "/envelopes/card-back-v1.webp"} alt="" width={184} height={250}/>
             <strong>{latest.player}</strong><span>{latest.rarity} · {shown}/{results.length}</span></div>}
-          {results.length > shown && <button onClick={() => show(results.length)}>Ver resumo</button>}
-          {results.length > 0 && shown === results.length && <div className="pack-result-grid">
+          {results.length >= shown && <button onClick={() => show(results.length + 1)}>Ver resumo</button>}
+          {results.length > 0 && shown > results.length && <div className="pack-result-grid">
             {Array.from(tally, ([key, {reward, count}]) => <article key={key}>
               <Image unoptimized src={envelopeImage(reward.player, reward.rarity) ?? "/envelopes/card-back-v1.webp"}
                 alt="" width={96} height={132} />

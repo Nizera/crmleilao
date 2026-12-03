@@ -73,6 +73,7 @@ export function ClientEnvelopeCollection({ customerId }: { customerId: string })
   const purchasing = useRef(false);
   const activeEnvelope = envelopes.find(e => e.id === active);
   const unopened = envelopes.filter(e => !e.openedAt);
+  const nextEnvelope = unopened.find(e => e.id !== active && (e.pack ?? "lendas") === (activeEnvelope?.pack ?? "lendas")) ?? unopened.find(e => e.id !== active);
   const collection = envelopes.filter(e => e.openedAt).sort((a, b) => b.openedAt!.localeCompare(a.openedAt!));
   const rewardOf = (e: DemoEnvelope) => e.reward ?? { player: "Lionel Messi", rarity: "Dourada" };
   const matching = collection.filter(e => {
@@ -126,6 +127,8 @@ export function ClientEnvelopeCollection({ customerId }: { customerId: string })
       <button className="client-envelope-back" onClick={() => setActive(null)}>← Meus pacotinhos</button>
       <EnvelopeStudio key={activeEnvelope.id} embedded reward={activeEnvelope.reward}
         packName={packs[activeEnvelope.pack ?? "lendas"].name} packImage={packs[activeEnvelope.pack ?? "lendas"].image}
+        onOpenNext={nextEnvelope ? () => startOpening(nextEnvelope.id) : undefined}
+        nextPackName={nextEnvelope ? packs[nextEnvelope.pack ?? "lendas"].name : undefined}
         onReveal={() => reveal(activeEnvelope.id)}
         onCollection={() => { setActive(null); setTab("collection"); }}
         onExit={() => setActive(null)} />
