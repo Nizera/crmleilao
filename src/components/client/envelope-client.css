@@ -77,10 +77,6 @@
 .client-checkout-chances h3 { font-size: 12px; font-weight: 700; margin-bottom: 10px; }
 .client-checkout-chances ul { list-style:none; margin:0; padding:0; display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:5px }
 .client-checkout-chances li { display:grid; justify-items:center; gap:4px; padding:6px 2px; border:1px solid var(--border); border-radius:9px; font-size:11px }
-.client-checkout-chances svg { color:#aa85c7 }
-.client-checkout-chances [data-rarity="Bronze"] svg { color:#b07c4f }
-.client-checkout-chances [data-rarity="Prata"] svg { color:#9aa3ad }
-.client-checkout-chances [data-rarity="Dourado"] svg { color:#cfa443 }
 .client-checkout-players { margin: 18px 0; font-size: 12px; }
 .client-checkout-players summary { cursor: pointer; padding: 8px 0; }
 .client-checkout-players p, .client-checkout-players small { display: block; font-size: 11px; line-height: 1.8; color: var(--muted-foreground); margin-top: 8px; }
@@ -287,3 +283,5 @@ html:has(.client-pack-checkout[open]),body:has(.client-pack-checkout[open]) { ov
 @media (max-height:440px) {
   .pack-buy-dialog[open] { padding-block:6px max(6px,env(safe-area-inset-bottom)); gap:3px }
 }
+
+.client-checkout-chances .envelope-rarity-icon { display:block; width:28px; height:28px; object-fit:contain; }
