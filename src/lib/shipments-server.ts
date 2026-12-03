@@ -239,6 +239,7 @@ export type ShipmentQueueRow = {
   hasActiveCharge: boolean;
   storeOrderCount?:number;
   raffleAwardCount?:number;
+  envelopeItemCount?:number;
   companyFreight?:boolean;
 };
 
@@ -324,7 +325,7 @@ export async function listShipmentQueue(params: {
   const storeInPeriod=(!params.periodFrom||storeDate>=params.periodFrom)&&(!params.periodTo||storeDate<=params.periodTo);
   const storeResult={data:storeInPeriod?await collectShipmentQueueRows((from,to)=>storeQuery.range(from,to),allForDay):[]};
   const storeCustomers=(storeResult.data??[]).filter(o=>o.items.some(i=>i.delivery_kind==='physical')&&(!params.periodFrom||storeDate>=params.periodFrom)&&(!params.periodTo||storeDate<=params.periodTo));
-  let prizeQuery=admin.from('logistics_pending').select('id,customer_id,shipping_date,customers(id,name,phone_e164)').eq('source_kind','raffle').is('cancelled_at',null).is('shipment_id',null).order('shipping_date').order('id');
+  let prizeQuery=admin.from('logistics_pending').select('id,customer_id,shipping_date,source_kind,customers(id,name,phone_e164)').in('source_kind',['raffle','envelope']).is('cancelled_at',null).is('shipment_id',null).order('shipping_date').order('id');
   // Prêmio atrasado continua na fila da próxima saída, como no relatório.
   if(params.periodFrom)prizeQuery=prizeQuery.gte('shipping_date',params.periodFrom);
   if(params.periodTo)prizeQuery=prizeQuery.lte('shipping_date',params.periodTo);
@@ -361,6 +362,17 @@ export async function listShipmentQueue(params: {
     for (const row of freight.data ?? []) freightStates.set(row.customer_id, row.status as ShipmentFreightStatus);
   }
 
+  const envelopeCustomerIds = [...new Set(prizeCustomers.filter(p=>p.source_kind==='envelope').map(p=>p.customer_id))];
+  for (const ids of chunk(envelopeCustomerIds,100)) {
+    const result=await admin.rpc('envelope_shipping_queue_states',{p_customers:ids,p_day:scopeDay});
+    if(result.error)throw new Error('Não foi possível conferir o frete dos pacotinhos.');
+    for(const row of result.data??[]) {
+      const status=row.quote.status;
+      if(status==='paid')freightStates.set(row.customer_id,'paid');
+      else if(status==='due')freightStates.set(row.customer_id,'due');
+      else if(status==='awaiting'||status==='existing')freightStates.set(row.customer_id,'awaiting');
+    }
+  }
   const lotIds = rows.map((row) => row.id);
   const links: { lot_id: string; shipment_id: string }[] = [];
   for (const lotChunk of chunk(lotIds, 200)) {
@@ -470,8 +482,9 @@ export async function listShipmentQueue(params: {
       freightStatus: freightStates.get(customerId) ?? 'none',
       hasActiveCharge: customersWithOpenCharges.has(customerId),
       storeOrderCount:storeCustomers.filter(o=>o.customer_id===customerId).length,
-      raffleAwardCount:prizeCustomers.filter(o=>o.customer_id===customerId).length,
-      companyFreight:!storeCustomers.some(o=>o.customer_id===customerId)&&(entry.lots.length>0||prizeCustomers.some(p=>p.customer_id===customerId))&&entry.lots.every(l=>l.arremate_value===0&&!Number(l.voucher_amount)),
+      raffleAwardCount:prizeCustomers.filter(o=>o.customer_id===customerId&&o.source_kind==='raffle').length,
+      envelopeItemCount:prizeCustomers.filter(o=>o.customer_id===customerId&&o.source_kind==='envelope').length,
+      companyFreight:(!prizeCustomers.some(o=>o.customer_id===customerId&&o.source_kind==='envelope')||prizeCustomers.some(o=>o.customer_id===customerId&&o.source_kind==='raffle'))&&!storeCustomers.some(o=>o.customer_id===customerId)&&(entry.lots.length>0||prizeCustomers.some(p=>p.customer_id===customerId))&&entry.lots.every(l=>l.arremate_value===0&&!Number(l.voucher_amount)),
     });
   }
 
@@ -850,7 +863,7 @@ async function emitShipmentInternal(input: {
   const storeOrders=await listStoreShippingOrders(input.customerId,batchDate);
   const logistics = await listLogisticsShippingItems(input.customerId,batchDate);
   const logisticsSubtotal = logisticsDeclaredTotal(logistics);
-  if(!picked.length && !storeOrders.length && !logistics.some(i=>i.source_kind==='raffle'))throw new Error('Nenhum lote, produto ou prêmio disponível para envio.');
+  if(!picked.length && !storeOrders.length && !logistics.some(i=>['raffle','envelope'].includes(i.source_kind)))throw new Error('Nenhum lote, produto ou prêmio disponível para envio.');
   const storeSubtotal=storeDeclaredTotal(storeOrders);
   const lotSubtotal = round2(
     picked.reduce((sum, lot) => sum + Number(lot.arremate_value), 0),

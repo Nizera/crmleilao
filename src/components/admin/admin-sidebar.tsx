@@ -85,13 +85,14 @@ const sections = [
   { id: "leilao", title: "Leilão", url: "/admin/dashboard", icon: Gavel },
   { id: "loja", title: "Loja", url: "/admin/fidelidade", icon: Store },
   { id: "rifa", title: "Rifa", url: "/admin/rifa/visao-geral", icon: Ticket },
+  { id: "pacotinhos", title: "Pacotinhos", url: "/admin/pacotinhos", icon: Package },
 ];
 
 export function AdminSidebar(props: React.ComponentProps<typeof Sidebar>) {
   const pathname = usePathname();
   const section = pathname === "/admin/fidelidade" || pathname.startsWith("/admin/fidelidade/")
-    ? "loja" : pathname === "/admin/rifa" || pathname.startsWith("/admin/rifa/") ? "rifa" : "leilao";
-  const groups = section === "loja" ? storeGroups : section === "rifa"
+    ? "loja" : pathname.startsWith("/admin/pacotinhos") ? "pacotinhos" : pathname === "/admin/rifa" || pathname.startsWith("/admin/rifa/") ? "rifa" : "leilao";
+  const groups = section === "pacotinhos" ? [{ label: "Pacotinhos", items: [{ title: "Visão geral e gestão", url: "/admin/pacotinhos", icon: Package }, { title: "Relatórios de separação", url: "/admin/relatorios", icon: FileText }] }] : section === "loja" ? storeGroups : section === "rifa"
     ? [{ label: "Rifa", items: [{ title: "Visão geral", url: "/admin/rifa/visao-geral", icon: LayoutDashboard }, { title: "Campanhas", url: "/admin/rifa", icon: Ticket, exact: true }, { title: "Reservas", url: "/admin/rifa/reservas", icon: ShoppingCart }, { title: "Prêmios e separação", url: "/admin/rifa/premios", icon: Gift }, { title: "Configurações", url: "/admin/rifa/configuracao", icon: Settings }] }]
     : auctionGroups;
 
@@ -110,7 +111,7 @@ export function AdminSidebar(props: React.ComponentProps<typeof Sidebar>) {
             </SidebarMenuButton>
           </SidebarMenuItem>
         </SidebarMenu>
-        <nav aria-label="Seções do painel" className="mt-2 grid grid-cols-3 gap-1 border-b border-sidebar-border pb-3 group-data-[collapsible=icon]:grid-cols-1">
+        <nav aria-label="Seções do painel" className="mt-2 grid grid-cols-4 gap-1 border-b border-sidebar-border pb-3 group-data-[collapsible=icon]:grid-cols-1">
           {sections.map(item => <Link key={item.id} href={item.url}
             aria-current={section === item.id ? "page" : undefined}
             title={item.title}

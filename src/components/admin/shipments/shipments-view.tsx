@@ -530,7 +530,7 @@ export function ShipmentsView({
                       </Link>
                       {issues.length > 0 && <details className="mt-2 max-w-72 whitespace-normal text-xs"><summary className="flex cursor-pointer items-center gap-1 font-medium text-amber-700 dark:text-amber-400"><TriangleAlert className="size-3.5 shrink-0" aria-hidden="true" />{issues.length} {issues.length === 1 ? "pendência para emitir" : "pendências para emitir"}</summary><div className="mt-2 grid gap-1 rounded-md border border-amber-500/30 bg-amber-500/5 p-2">{issues.map(issue => <p className="break-words" key={issue}>{issue}</p>)}{(row.recipientIssues?.length ?? 0) > 0 && <Link className="mt-1 font-medium underline" href={`/admin/clientes/${row.customerId}`}>Completar cadastro</Link>}</div></details>}
                       <span className="block text-xs text-muted-foreground">
-                        {formatPhoneBR(row.phone_e164)}{(row.storeOrderCount??0)>0&&<span className="block text-ouro-ink">{row.storeOrderCount} pedido(s) da loja</span>}{(row.raffleAwardCount??0)>0&&<span className="block text-ouro-ink">{row.raffleAwardCount} prêmio(s) de rifa</span>}
+                        {(row.envelopeItemCount??0)>0&&<span className="block text-ouro-ink">{row.envelopeItemCount} figurinha(s) de pacotinhos</span>}{formatPhoneBR(row.phone_e164)}{(row.storeOrderCount??0)>0&&<span className="block text-ouro-ink">{row.storeOrderCount} pedido(s) da loja</span>}{(row.raffleAwardCount??0)>0&&<span className="block text-ouro-ink">{row.raffleAwardCount} prêmio(s) de rifa</span>}
                       </span>
                     </TableCell>
                     <TableCell data-label="Lotes" className="text-sm text-muted-foreground">

@@ -1,3 +1,5 @@
+import { getEnvelopeAccess } from "@/lib/envelope-access-server";
+import { EnvelopeLauncher } from "@/components/client/envelope-launcher";
 import { Suspense } from "react";
 import {MarketingPreferencesLink} from "@/components/client/marketing-preferences-link";
 import { connection } from "next/server";
@@ -35,6 +37,7 @@ export default async function ClientLayout({
         <div className="mt-3"><MarketingPreferencesLink/></div></footer>
       </main>
       <ClientBottomNav />
+      <Suspense fallback={null}><EnvelopeEntry customerId={customer.id} /></Suspense>
     </div>
   );
 }
@@ -47,4 +50,9 @@ async function CustomerPanelHeader({ customer }: { customer: { id: string; name:
   ]);
 
   return <ClientHeader name={customer.name} phone={customer.phone_e164} notifications={notifications} unreadCount={unreadCount} caracoins={caracoins} />;
+}
+
+async function EnvelopeEntry({ customerId }: { customerId: string }) {
+  try { return (await getEnvelopeAccess(customerId)).allowed ? <EnvelopeLauncher /> : null; }
+  catch { return null; }
 }

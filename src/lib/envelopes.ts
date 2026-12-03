@@ -1,0 +1,22 @@
+export type EnvelopeCatalog = { id: string; name: string; price_cents: number; image: string; players: string[]; chances: number[]; active: boolean };
+export type EnvelopeOrder = {
+  id: string; code: string; customer_id: string; kind: "pack" | "freight"; catalog_id: string | null;
+  quantity: number; snapshot: EnvelopeCatalog; amount_cents: number; status: string;
+  external_reference: string; mp_order_id: string | null; qr_code: string | null;
+  qr_code_base64: string | null; ticket_url: string | null; expires_at: string | null;
+  paid_at: string | null; created_at: string; fee_cents: number; refunded_cents: number;
+};
+export type EnvelopeUnit = { id: string; order_id: string; customer_id: string; sequence: number; player: string | null; rarity: string | null; opened_at: string | null; logistics_id: string | null; created_at: string; order: EnvelopeOrder; logistics?: { moved_at: string | null; shipment_id: string | null; shipping_date: string; cancelled_at: string | null; shipment?: { status: string; tracking_code: string | null } | null } | null };
+export type EnvelopeFreight = { status: "included" | "paid" | "existing" | "awaiting" | "due"; amount_cents: number; order_id?: string | null; shipping_date: string };
+export type EnvelopePanelState = { enabled: boolean; pilot?: boolean; catalog: EnvelopeCatalog[]; orders: EnvelopeOrder[]; units: EnvelopeUnit[]; freight: EnvelopeFreight; };
+export const envelopeMoney = (cents: number) => (cents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+export const envelopePaymentLabels: Record<string, string> = { creating: "Preparando Pix", pending: "Aguardando Pix", paid: "Pago", cancelled: "Cancelado", expired: "Expirado", failed: "Não aprovado", refunded: "Estornado", review: "Em análise" };
+export function envelopeDelivery(unit: EnvelopeUnit) {
+  if (unit.order.status !== "paid" || unit.logistics?.cancelled_at) return "Pagamento em análise ou estornado";
+  if (!unit.opened_at) return "Para abrir";
+  const status = unit.logistics?.shipment?.status;
+  if (status === "delivered") return "Entregue";
+  if (status === "posted") return "Enviado";
+  if (unit.logistics?.shipment_id) return "Etiqueta emitida";
+  return unit.logistics?.moved_at ? "Na sua caixa" : "A separar";
+}

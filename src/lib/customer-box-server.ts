@@ -81,7 +81,7 @@ export async function getCustomerBox() {
       return order?.status === "paid";
     })) continue;
     items.push({ id: issue.id, code: issue.code, title: issue.title, quantity: issue.quantity,
-      kind: issue.source_kind === "raffle" ? "Prêmio de rifa" : "Reposição",
+      kind: issue.source_kind === "raffle" ? "Prêmio de rifa" : issue.source_kind === "envelope" ? "Pacotinho" : "Reposição",
       date: issue.shipping_date, separated: Boolean(issue.moved_at),
       shipmentId: issue.shipment_id && activeShipments.has(issue.shipment_id) ? issue.shipment_id : null });
   }

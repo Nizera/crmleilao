@@ -33,7 +33,11 @@ function reportLoader({ missing = true, queryError, lots = [], issues = [], frei
     return name === 'shipping_freight_states' ? { data: freight, error: freightError ? { message: 'unavailable' } : null } : { data: [], error: null };
   } };
   const exports = {};
+  const storeShipping = {};
+  vm.runInNewContext(ts.transpileModule(readFileSync('src/lib/store-shipping.ts','utf8'), {compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText,
+    {exports:storeShipping,require:()=>({})});
   const dependencies = {
+    '@/lib/store-shipping': storeShipping,
     '@/lib/dates': {spToday:()=> '2026-11-11',spDayOf:date=>new Date(new Date(date).getTime()-3*3600000).toISOString().slice(0,10)},
     '@/lib/lots':{nextShippingDate:day=>{const date=new Date(day+'T00:00:00Z');date.setUTCDate(date.getUTCDate()+((2-date.getUTCDay()+7)%7||7));return date.toISOString().slice(0,10)}},
     'server-only': {}, '@/lib/notes': { loadNotes: async () => new Map() },
