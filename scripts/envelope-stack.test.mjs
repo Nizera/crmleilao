@@ -17,7 +17,7 @@ function componentHarness(batch, count = 25, single = () => {}) {
   const code = ts.transpileModule(fs.readFileSync("src/components/client/envelope-stack.tsx", "utf8"), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022 },
   }).outputText;
-  vm.runInNewContext(code, {exports, window: {matchMedia: () => ({matches: true})}, require: name => name === "react" ? react : name === "react/jsx-runtime" ? jsx : {envelopeImage: () => "/card"}});
+  vm.runInNewContext(code, {exports, window: {matchMedia: () => ({matches: true})}, require: name => name === "react" ? react : name === "react/jsx-runtime" ? jsx : {envelopeImage: () => "/card", envelopeRewardImage: () => "/card", useEnvelopeSound: () => [false, () => {}], envelopePackImage: value => value}});
   const items = Array.from({ length: count }, (_, i) => ({
     id: String(i), type: i < 10 ? "lendas" : "estrelas", name: i < 10 ? "Lendas" : "Estrelas", image: "/pack",
   }));
@@ -59,4 +59,20 @@ test("um pacote leva direto à abertura individual", () => {
   const render = componentHarness(() => assert.fail("abertura em lote inesperada"), 1, id => opened.push(id));
   render().find(n => n.props.children === "Abrir pacotinho").props.onClick();
   assert.deepEqual(opened, ["0"]);
+});
+
+test("falha de rede permite retomar a mesma seleção", async () => {
+  let calls=0;
+  const render=componentHarness(async ids => {
+    calls++;
+    if(calls===1)throw new Error("rede indisponível");
+    return ids.map(()=>({player:"Messi",rarity:"Prata"}));
+  });
+  render().find(n=>n.props.children?.[0]==="Abrir todos (").props.onClick();
+  await render().find(n=>n.props.onBatchOpen).props.onBatchOpen(false);
+  assert.ok(render().some(n=>n.props.role==="alert"));
+  await render().find(n=>n.props.children==="Retomar abertura").props.onClick();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(calls,2);
+  assert.ok(render().some(n=>n.props.className==="pack-result-grid"));
 });

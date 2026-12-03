@@ -9,8 +9,8 @@ import { createClient } from "@/lib/supabase/server";
 import { allow } from "@/lib/ratelimit";
 import { rethrowIfRedirect, type ActionResult } from "@/lib/result";
 import { envelopeImage } from "@/lib/envelope-images";
-import { ensureEnvelopePix, getEnvelopeOrder, loadEnvelopePanel, syncEnvelopeOrder, reconcileEnvelopePayments } from "@/lib/envelopes-server";
-import type { EnvelopeOrder, EnvelopePanelState } from "@/lib/envelopes";
+import { ensureEnvelopePix, getEnvelopeOrder, loadEnvelopePanel, syncEnvelopeOrder, reconcileEnvelopePayments, loadEnvelopeCollectionPage, loadEnvelopeOrdersPage, loadEnvelopeUnits } from "@/lib/envelopes-server";
+import type { EnvelopeOrder, EnvelopePanelState, EnvelopeUnit } from "@/lib/envelopes";
 
 function refresh() { for (const path of ["/painel/envelopes", "/admin/pacotinhos", "/admin/relatorios", "/admin/envios"]) revalidatePath(path); }
 function errorResult(error: unknown) { rethrowIfRedirect(error); return { ok: false as const, error: error instanceof Error ? error.message : "Não foi possível concluir. Atualize e tente novamente." }; }
@@ -40,38 +40,46 @@ export async function getEnvelopePaymentAction(id: string): Promise<ActionResult
     return { ok: true, data: order };
   } catch (e) { return errorResult(e); }
 }
-export async function openEnvelopeAction(id: string): Promise<ActionResult<EnvelopePanelState>> {
+export async function openEnvelopeAction(id: string): Promise<ActionResult<EnvelopeUnit[]>> {
   try {
     const { customer } = await requireCustomer(); await requireEnvelopeAccess(customer.id); z.uuid().parse(id);
+    if (!await allow("envelope-open", customer.id)) throw new Error("Aguarde um momento antes de abrir mais pacotes.");
     // Draw inputs are cryptographic, generated here; the client never selects the reward.
     const { error } = await createAdminClient().rpc("open_envelope_unit", { p_customer: customer.id, p_unit: id, p_roll: randomInt(1000000), p_player_roll: randomInt(1000000) });
     if (error) throw new Error(error.message);
-    refresh(); return { ok: true, data: await loadEnvelopePanel(customer.id) };
+    refresh(); return { ok: true, data: await loadEnvelopeUnits(customer.id, [id]) };
   } catch (e) { return errorResult(e); }
 }
-export async function openEnvelopeBatchAction(ids: string[]): Promise<ActionResult<{ player: string; rarity: string }[]>> {
+export async function openEnvelopeBatchAction(ids: string[]): Promise<ActionResult<EnvelopeUnit[]>> {
   try {
     const { customer } = await requireCustomer();
     await requireEnvelopeAccess(customer.id);
     const units = z.array(z.uuid()).min(1).max(10).parse(ids);
     if (new Set(units).size !== units.length) throw new Error("Pacote repetido.");
-    const db = createAdminClient();
-    for (const unit of units) {
-      const { error } = await db.rpc("open_envelope_unit", {
-        p_customer: customer.id, p_unit: unit, p_roll: randomInt(1000000), p_player_roll: randomInt(1000000),
-      });
-      if (error) throw new Error("A abertura foi interrompida. Confira a coleção e os pacotes restantes.");
-    }
-    const { data, error } = await db.from("envelope_units").select("id, player, rarity").eq("customer_id", customer.id).in("id", units);
-    if (error) throw error;
-    const byId = new Map((data ?? []).map(u => [u.id, u]));
-    const rewards = units.map(id => {
-      const unit = byId.get(id);
-      if (!unit?.player || !unit.rarity) throw new Error("Consulte as figurinhas na coleção.");
-      return { player: String(unit.player), rarity: String(unit.rarity) };
+    if (!await allow("envelope-open", customer.id)) throw new Error("Aguarde um momento antes de retomar a abertura.");
+    const { error } = await createAdminClient().rpc("open_envelope_batch", {
+      p_customer: customer.id, p_units: units,
+      p_rolls: units.map(() => randomInt(1000000)), p_player_rolls: units.map(() => randomInt(1000000)),
     });
+    if (error) throw new Error("A abertura foi interrompida. Toque em Retomar abertura.");
     refresh();
-    return { ok: true, data: rewards };
+    const opened = await loadEnvelopeUnits(customer.id, units);
+    const byId = new Map(opened.map(unit => [unit.id, unit]));
+    return { ok: true, data: units.map(id => {
+      const unit = byId.get(id);
+      if (!unit?.player || !unit.rarity) throw new Error("Retome a abertura para recuperar suas figurinhas.");
+      return unit;
+    }) };
+  } catch (e) { return errorResult(e); }
+}
+export async function getEnvelopeHistoryAction(kind: "collection" | "orders", offset: number, query = "") {
+  try {
+    const { customer } = await requireCustomer(); await requireEnvelopeAccess(customer.id);
+    z.enum(["collection", "orders"]).parse(kind); z.number().int().min(0).max(1000000).parse(offset);
+    z.string().max(100).parse(query);
+    if (!await allow("loyalty-read", "envelope:" + customer.id)) throw new Error("Aguarde para carregar mais.");
+    if (kind === "orders") return { ok: true as const, kind, ...await loadEnvelopeOrdersPage(customer.id, offset) };
+    return { ok: true as const, kind, ...await loadEnvelopeCollectionPage(customer.id, offset, query) };
   } catch (e) { return errorResult(e); }
 }
 export async function handleEnvelopeLogisticsAction(id: string, action: "box" | "reopen" | "reschedule", day?: string): Promise<ActionResult<null>> {
@@ -89,10 +97,10 @@ export async function configureEnvelopesAction(form: FormData): Promise<ActionRe
     const { profile } = await requireAdmin(); if (profile.role !== "owner") throw new Error("Somente administradores podem configurar os pacotinhos.");
     const db = createAdminClient();
     const id = String(form.get("catalog_id") ?? "");
+    let values: Record<string, unknown>;
     if (!id) {
       const fee = z.coerce.number().min(0).max(100).parse(form.get("fee_percent"));
-      const { error } = await db.from("envelope_settings").update({ enabled: form.get("enabled") === "on", fee_percent: fee }).eq("id", true);
-      if (error) throw error;
+      values = { enabled: form.get("enabled") === "on", fee_percent: fee };
     } else {
       z.enum(["lendas", "estrelas", "desafiante"]).parse(id);
       const price = z.coerce.number().positive().max(100000).parse(String(form.get("price") ?? "").replace(",", "."));
@@ -101,10 +109,9 @@ export async function configureEnvelopesAction(form: FormData): Promise<ActionRe
       if (Math.abs(chances.reduce((a, b) => a + b, 0) - 100) > 0.000001) throw new Error("As probabilidades precisam somar 100%.");
       for (const player of players) for (const rarity of ["Lilás", "Bronze", "Prata", "Dourada"]) if (!envelopeImage(player, rarity)) throw new Error(`Falta imagem de ${player} ${rarity}.`);
       const image = z.enum(["/envelopes/envelope-lendas-named-v2.png", "/envelopes/envelope-estrelas-named-v2.png", "/envelopes/envelope-desafiante-named-v2.png"]).parse(form.get("image"));
-      const { error } = await db.from("envelope_catalog").update({ image, price_cents: Math.round(price * 100), players: [...new Set(players)], chances, active: form.get("active") === "on", updated_at: new Date().toISOString() }).eq("id", id);
-      if (error) throw error;
+      values = { image, price_cents: Math.round(price * 100), players: [...new Set(players)], chances, active: form.get("active") === "on" };
     }
-    const { error } = await db.from("envelope_events").insert({ actor_id: profile.id, event: "configuration_updated", detail: Object.fromEntries(form) });
+    const { error } = await db.rpc("configure_envelopes_atomic", {p_actor:profile.id, p_catalog:id || null, p_values:values});
     if (error) throw error;
     refresh(); return { ok: true, data: null };
   } catch (e) { return errorResult(e); }

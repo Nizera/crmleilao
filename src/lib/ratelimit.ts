@@ -16,6 +16,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
  * caso de indisponibilidade ou migration pendente.
  */
 export type RateBucket =
+  | "envelope-open"
   | "store-marketing"
   | "auction-sync"
   | "auction-preregistration"
@@ -37,6 +38,7 @@ export type RateBucket =
   | "ip-only";
 
 const RULES: Record<RateBucket, { limit: number; window: number }> = {
+  "envelope-open": { limit: 60, window: 60 },
   "store-marketing": { limit: 30, window: 60 },
   "auction-sync": { limit: 20, window: 60 },
   "auction-preregistration": { limit: 4, window: 900 },
