@@ -1,6 +1,7 @@
 "use client";
 import { EnvelopeStudio } from "@/components/concepts/envelope-studio";
 import Image from "next/image";
+import { envelopePackImage } from "@/lib/envelope-pack-image";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { envelopeImage } from "@/lib/envelope-images";
 import { playEnvelopeSound } from "./envelope-sound";
@@ -72,7 +73,7 @@ export function EnvelopeStack({ items, single, batch, empty }: {
   if (!selection.length) return items.length ? <div className="pack-inventory">{Array.from(groups, ([key, group]) =>
     <article className="pack-inventory-card" key={key}>
       <div className="pack-inventory-art">
-        <Image unoptimized src={group[0].image} alt={group[0].name} width={230} height={345} />
+        <Image unoptimized src={envelopePackImage(group[0].image)} alt={group[0].name} width={230} height={345} />
         <b className="pack-inventory-count">×{group.length}</b>
       </div>
       <strong>{group[0].name}</strong>

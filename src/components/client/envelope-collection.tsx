@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import { envelopePackImage } from "@/lib/envelope-pack-image";
 import { useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { z } from "zod";
 import { ArrowRight, Package, PackageOpen, Search, Sparkles, Trash2, X } from "lucide-react";
@@ -54,7 +55,7 @@ function packOffer(pack: Pack) {
 
 function PackArtwork({ pack }: { pack: Pack }) {
   return <div className="client-pack-art">
-    <Image unoptimized src={packs[pack].image} width={230} height={345} alt={"Pacotinho " + packs[pack].name} />
+    <Image unoptimized src={envelopePackImage(packs[pack].image)} width={230} height={345} alt={"Pacotinho " + packs[pack].name} />
   </div>;
 }
 

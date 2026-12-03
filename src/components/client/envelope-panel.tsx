@@ -1,5 +1,6 @@
 "use client";
 import Image from "next/image";
+import { envelopePackImage } from "@/lib/envelope-pack-image";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { ArrowRight, Copy, Loader2, PackageOpen, Search, Truck, X } from "lucide-react";
@@ -87,7 +88,7 @@ export function EnvelopePanel({ initial }: { initial: EnvelopePanelState }) {
     catch { setMessage("Não foi possível abrir agora. Tente novamente para recuperar a mesma figurinha."); }
     finally { lock.current = false; setPending(false); }
   }
-  const artwork = (pack: EnvelopeCatalog) => <div className="client-pack-art"><Image unoptimized src={pack.image} width={230} height={345} alt={`Pacotinho ${pack.name}`} /></div>;
+  const artwork = (pack: EnvelopeCatalog) => <div className="client-pack-art"><Image unoptimized src={envelopePackImage(pack.image)} width={230} height={345} alt={`Pacotinho ${pack.name}`} /></div>;
 
   return <div className="client-envelope-collection">
     {data.pilot && <aside className="rounded-xl border border-ouro/40 bg-amarelo/10 p-3 text-sm"><strong>Acesso antecipado</strong><p>Compras reais por Pix. Seus pacotinhos e figurinhas ficam registrados nesta conta.</p></aside>}

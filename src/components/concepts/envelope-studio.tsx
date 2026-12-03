@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import { envelopePackImage } from "@/lib/envelope-pack-image";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { ArrowRight, Check, ChevronRight, Layers3, Package, RotateCcw, ShieldCheck, Sparkles, Volume2, VolumeX, X } from "lucide-react";
@@ -196,13 +197,13 @@ export function EnvelopeStudio({ embedded = false, packCount = 1, onOpenNext, ne
               {Array.from({length: Math.min(packCount - 1, 31)}, (_, i) => {
                 const depth = (i + 1) / Math.max(8, Math.min(packCount - 1, 31));
                 return <span key={i} className="envelope-queue-unit" style={{ zIndex: -i, transform: `translateY(${-depth * 12}%) scale(${1 - depth * .24})` }}>
-                  <Image src={packImage} alt="" fill sizes="240px" unoptimized style={{animationDelay: `${depth * .45}s`}} />
-                  {phase === "opening" && <Image className="envelope-queue-seal" src={packImage} alt="" fill sizes="240px" unoptimized style={{animationDelay: `${depth * .45}s`}} />}
+                  <Image src={envelopePackImage(packImage)} alt="" fill sizes="240px" unoptimized style={{animationDelay: `${depth * .45}s`}} />
+                  {phase === "opening" && <Image className="envelope-queue-seal" src={envelopePackImage(packImage)} alt="" fill sizes="240px" unoptimized style={{animationDelay: `${depth * .45}s`}} />}
                 </span>;
               })}
             </span>}
-            <span className={styles.packBody}><Image src={packImage} alt="" fill sizes="270px" unoptimized /><span className={styles.foilSheen} />{!packImage.includes("-named-v2.") && <span className={styles.packArtwork}><small>{packName ? "PACOTINHO " + packName.toUpperCase() : edition.edition}</small><Image src="/brand/crest-v2.webp" width={110} height={128} alt="" unoptimized /><strong>{packName ? packName.toUpperCase() : <>ENVELOPES<br />DOS CARAS</>}</strong><span>COLECIONE GRANDES HISTÓRIAS</span><i>{edition.mark} / LEGENDS</i></span>}</span>
-            <span className={styles.packSeal}><Image src={packImage} alt="" fill sizes="270px" unoptimized /><span>PUXE PARA ABRIR <ArrowRight size={12} /></span></span>
+            <span className={styles.packBody}><Image src={envelopePackImage(packImage)} alt="" fill sizes="270px" unoptimized /><span className={styles.foilSheen} />{!packImage.includes("-named-v2.") && <span className={styles.packArtwork}><small>{packName ? "PACOTINHO " + packName.toUpperCase() : edition.edition}</small><Image src="/brand/crest-v2.webp" width={110} height={128} alt="" unoptimized /><strong>{packName ? packName.toUpperCase() : <>ENVELOPES<br />DOS CARAS</>}</strong><span>COLECIONE GRANDES HISTÓRIAS</span><i>{edition.mark} / LEGENDS</i></span>}</span>
+            <span className={styles.packSeal}><Image src={envelopePackImage(packImage)} alt="" fill sizes="270px" unoptimized /><span>PUXE PARA ABRIR <ArrowRight size={12} /></span></span>
           </button>
           <span className={styles.sparkleOne} aria-hidden="true">✦</span><span className={styles.sparkleTwo} aria-hidden="true">✧</span><span className={styles.sparkleThree} aria-hidden="true">✦</span>
           <p className={styles.stageCaption}>{phase === "closed" ? edition.subtitle : phase === "opening" ? "Uma nova história está se revelando…" : "Uma nova peça para a sua coleção."}</p>
