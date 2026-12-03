@@ -49,6 +49,31 @@ export async function openEnvelopeAction(id: string): Promise<ActionResult<Envel
     refresh(); return { ok: true, data: await loadEnvelopePanel(customer.id) };
   } catch (e) { return errorResult(e); }
 }
+export async function openEnvelopeBatchAction(ids: string[]): Promise<ActionResult<{ player: string; rarity: string }[]>> {
+  try {
+    const { customer } = await requireCustomer();
+    await requireEnvelopeAccess(customer.id);
+    const units = z.array(z.uuid()).min(1).max(10).parse(ids);
+    if (new Set(units).size !== units.length) throw new Error("Pacote repetido.");
+    const db = createAdminClient();
+    for (const unit of units) {
+      const { error } = await db.rpc("open_envelope_unit", {
+        p_customer: customer.id, p_unit: unit, p_roll: randomInt(1000000), p_player_roll: randomInt(1000000),
+      });
+      if (error) throw new Error("A abertura foi interrompida. Confira a coleção e os pacotes restantes.");
+    }
+    const { data, error } = await db.from("envelope_units").select("id, player, rarity").eq("customer_id", customer.id).in("id", units);
+    if (error) throw error;
+    const byId = new Map((data ?? []).map(u => [u.id, u]));
+    const rewards = units.map(id => {
+      const unit = byId.get(id);
+      if (!unit?.player || !unit.rarity) throw new Error("Consulte as figurinhas na coleção.");
+      return { player: String(unit.player), rarity: String(unit.rarity) };
+    });
+    refresh();
+    return { ok: true, data: rewards };
+  } catch (e) { return errorResult(e); }
+}
 export async function handleEnvelopeLogisticsAction(id: string, action: "box" | "reopen" | "reschedule", day?: string): Promise<ActionResult<null>> {
   try {
     const { profile } = await requireAdmin(); if (profile.role === "viewer") throw new Error("Seu perfil é somente leitura.");

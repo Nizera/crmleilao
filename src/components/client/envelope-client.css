@@ -160,3 +160,54 @@
 .envelope-shipping-card>div{flex:1;min-width:180px}.envelope-shipping-card strong{font-size:14px}.envelope-shipping-card p{font-size:12px;line-height:1.6;color:var(--muted-foreground);margin-top:5px}
 .envelope-order-history{margin-top:28px;font-size:12px}.envelope-order-history summary{cursor:pointer;font-weight:650;padding:14px 0}.envelope-order-history>div{display:flex;gap:12px;justify-content:space-between;align-items:center;padding:12px 0;border-top:1px solid var(--border)}
 .envelope-payment{display:grid;gap:14px;padding:18px 0}.envelope-payment h2{font-size:22px;font-weight:750}.envelope-payment>strong{font-size:28px}.envelope-payment p{font-size:12px;line-height:1.6}.envelope-payment img{margin:auto}.envelope-payment textarea{width:100%;padding:10px;border:1px solid var(--border);border-radius:8px;font-size:11px;min-height:90px}
+
+.pack-stack-list { display:grid; gap:.5rem }
+.pack-stack-row,.pack-payment-day article { display:flex; align-items:center; gap:.85rem; padding:.75rem 1rem; border:1px solid var(--border); border-radius:.8rem; background:var(--card); color:var(--foreground) }
+.pack-stack-row { text-align:left; width:100%; cursor:pointer }
+.pack-stack-row img { object-fit:contain; height:3.5rem }
+.pack-stack-row b { margin-inline-start:auto; font-variant-numeric:tabular-nums }
+.pack-stack-dialog { max-height:85dvh; overflow-y:auto }
+.pack-stack-stage { position:relative; height:210px; margin:1rem; touch-action:pan-y; user-select:none; display:grid; place-items:center }
+.pack-stack-stage img { grid-area:1/1; object-fit:contain; pointer-events:none; margin-right:40px }
+.pack-stack-stage[data-opening=true] img { animation:pack-sweep .65s ease-out both }
+.pack-stack-actions { display:grid; justify-items:center; gap:.75rem; padding:1rem }
+.pack-stack-reward { display:grid; justify-items:center; gap:.5rem }
+.pack-stack-reward img { object-fit:contain }
+.pack-stack-reward[data-rarity="Lilás"] img,.envelope-inPanel[data-phase=revealed][data-rarity="Lilás"] .envelope-cardPhoto { animation:pack-lilac .6s ease-out }
+.pack-stack-reward[data-rarity="Bronze"] img,.envelope-inPanel[data-phase=revealed][data-rarity="Bronze"] .envelope-cardPhoto { animation:pack-bronze .45s ease-out }
+.pack-stack-reward[data-rarity="Prata"] img,.envelope-inPanel[data-phase=revealed][data-rarity="Prata"] .envelope-cardPhoto { animation:pack-silver .65s ease-out }
+.pack-stack-reward[data-rarity="Dourada"] img,.envelope-inPanel[data-phase=revealed][data-rarity="Dourada"] .envelope-cardPhoto { animation:pack-gold .75s ease-out }
+.pack-payment-day { margin:.75rem 0 }
+.pack-payment-day h3,.pack-payment-day small { color:var(--muted-foreground) }
+.pack-payment-day article { margin:.4rem 0; flex-wrap:wrap }
+.pack-payment-day article div { display:grid; gap:.15rem }
+.pack-payment-day article div:nth-child(2) { margin-left:auto; text-align:right }
+@keyframes pack-sweep { to {translate:18px -15px; opacity:.3} }
+@keyframes pack-lilac { from {filter:drop-shadow(0 0 12px currentColor);opacity:.45} }
+@keyframes pack-bronze { 30% {rotate:-3deg} 65% {rotate:2deg; filter:contrast(1.35)} }
+@keyframes pack-silver { 45% {filter:brightness(1.55); scale:1.025} }
+@keyframes pack-gold { from {translate:0 12px; scale:.9;filter:drop-shadow(0 0 14px #ad8526)} }
+@media(prefers-reduced-motion:reduce) {
+  .pack-stack-stage img,.pack-stack-reward img,.envelope-inPanel[data-phase=revealed] .envelope-cardPhoto { animation:none!important }
+}
+.pack-stack-reward { position:relative; isolation:isolate }
+.pack-stack-reward::before,.envelope-inPanel[data-phase=revealed] .envelope-cardPhoto::after {
+  content:"";position:absolute;inset:0;pointer-events:none;opacity:0;z-index:2;
+}
+[data-rarity="Lilás"].pack-stack-reward::before,.envelope-inPanel[data-rarity="Lilás"] .envelope-cardPhoto::after {
+  background:linear-gradient(115deg,transparent 36%,#b595e288 50%,transparent 64%);animation:pack-foil .65s both;
+}
+[data-rarity="Prata"].pack-stack-reward::before,.envelope-inPanel[data-rarity="Prata"] .envelope-cardPhoto::after {
+  background:linear-gradient(100deg,transparent 40%,#9aa3ad 47%,white 50%,transparent 54%);animation:pack-foil .55s both;
+}
+[data-rarity="Bronze"].pack-stack-reward::before,.envelope-inPanel[data-rarity="Bronze"] .envelope-cardPhoto::after {
+  background:radial-gradient(circle at 15% 15%,#b07c4f 2px,transparent 4px),radial-gradient(circle at 80% 25%,#b07c4f 3px,transparent 5px),radial-gradient(circle at 72% 85%,#b07c4f 2px,transparent 4px);animation:pack-sparks .6s both;
+}
+[data-rarity="Dourada"].pack-stack-reward::before,.envelope-inPanel[data-rarity="Dourada"] .envelope-cardPhoto::after {
+  background:radial-gradient(ellipse at top,#cfa44399,transparent 68%);animation:pack-sparks .85s both;
+}
+@keyframes pack-foil { 0% {background-position:100%;background-size:300% 100%} 40% {opacity:.9} 100% {background-position:0%;background-size:300% 100%;opacity:0} }
+@keyframes pack-sparks { 0% {scale:.65} 45% {opacity:1} 100% {scale:1.2;opacity:0} }
+@media(prefers-reduced-motion:reduce) {
+  .pack-stack-reward::before,.envelope-inPanel .envelope-cardPhoto::after { animation:none!important }
+}
