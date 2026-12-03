@@ -20,6 +20,10 @@ import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { ADMIN_ROLE_LABELS, type AdminRole } from "@/lib/roles";
 
 const labels: Record<string, string> = {
+  "/admin/pacotinhos/visao-geral": "Pacotinhos · Visão geral",
+  "/admin/pacotinhos/compras": "Pacotinhos · Compras",
+  "/admin/pacotinhos/figurinhas": "Pacotinhos · Figurinhas distribuídas",
+  "/admin/pacotinhos/configuracao": "Pacotinhos · Configurações",
   "/admin/dashboard": "Dashboard",
   "/admin/lotes": "Lotes",
   "/admin/pendencias": "Pendências logísticas",
