@@ -119,3 +119,17 @@ export async function configureEnvelopesAction(form: FormData): Promise<ActionRe
 export async function reconcileEnvelopesAction(): Promise<ActionResult<{ checked: number; failed: number }>> {
   try { const { profile } = await requireAdmin(); if (profile.role === "viewer") throw new Error("Seu perfil é somente leitura."); const data = await reconcileEnvelopePayments(20000); refresh(); return { ok: true, data }; } catch (e) { return errorResult(e); }
 }
+
+export async function setEnvelopePublicAccessAction(enabled: boolean): Promise<ActionResult<null>> {
+  try {
+    const {profile} = await requireAdmin();
+    if (profile.role !== "owner") throw new Error("Somente o proprietário pode alterar o acesso.");
+    z.boolean().parse(enabled);
+    const {error} = await createAdminClient().rpc("set_envelope_public_access", {p_actor:profile.id,p_enabled:enabled});
+    if (error) throw error;
+    revalidatePath("/painel","layout");
+    revalidatePath("/admin/pacotinhos/configuracao");
+    refresh();
+    return {ok:true,data:null};
+  } catch (e) {return errorResult(e);}
+}
