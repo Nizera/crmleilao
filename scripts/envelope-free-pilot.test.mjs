@@ -28,10 +28,10 @@ function harness({allowed=true,pilot=true,environment='production'}={}) {
   }
   return {page:mode=>exports.default({searchParams:Promise.resolve({modo:mode,customer_id:'forged-customer'})}),loads:()=>loads,find};
 }
-test('authorized pilot defaults to free unlimited browser simulation in production',async()=>{
+test('production uses real purchases for authorized accounts',async()=>{
   const h=harness(),page=await h.page();
-  assert.ok(h.find(page,'free-simulator'));
-  assert.equal(h.loads(),0);
+  assert.ok(h.find(page,'paid-panel'));
+  assert.equal(h.loads(),1);
 });
 test('an explicit real-purchase mode preserves existing paid orders',async()=>{
   const h=harness(),page=await h.page('compra');
