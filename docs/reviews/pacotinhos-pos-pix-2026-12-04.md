@@ -13,7 +13,7 @@ Revisão de segurança e regressão do diff `8471a2e..7a25081` e dos ajustes seg
 | Média | 1 | 0 |
 | Baixa | 2 | 0 |
 
-Recomendação condicional: as verificações automatizadas descritas abaixo passaram. A validação visual e de interação em navegador real e a compilação com as dependências exatas do CI ainda precisam de confirmação. Não houve publicação em produção nesta revisão.
+Recomendação condicional: as verificações automatizadas e a compilação de prévia na Vercel passaram. A validação visual e de interação em navegador real ainda precisa de confirmação. Não houve publicação em produção nesta revisão.
 
 ## Escopo e histórico
 
@@ -69,9 +69,11 @@ Resultado: 32 testes passaram, zero falhas. Cobrem recuperação após reload, r
 
 `node node_modules/typescript/bin/tsc --noEmit` passou. ESLint dos cinco arquivos de produto afetados passou. `git diff --check` passou. O teste de regressão R1 foi observado falhar antes da correção e passar após ela.
 
+A Vercel confirmou `success` para o commit de produto revisado `d5ce5bfcaa787ae47b96b5d93ee0991848f1f906`, na implantação de prévia `G6zuXL99brU5y4cb2sPn2PqKvhFU`. Essa confirmação resolve a pendência de compilação do código revisado. Não significa que o fluxo foi publicado para os clientes.
+
 ## Limitações e próximos critérios de liberação
 
 - `npm run build` executou as verificações iniciais, mas Turbopack recusou o `node_modules` compartilhado fora da raiz do worktree. A alternativa `next build --webpack` permaneceu na compilação sem concluir e foi interrompida. Não se afirma sucesso de build local. O Next instalado compartilhado é 16.4.6; o pacote do projeto declara 16.4.5.
 - Tentativa de inspeção visual com Chrome headless já instalado falhou no carregamento do renderer neste ambiente. Nenhuma captura foi validada. Não se afirma cobertura de viewport, teclado ou foco em browser real. Não foram instalados Playwright ou pacotes de análise bloqueados pela configuração local.
-- Confirmar a compilação do commit revisado no CI com o lockfile e validar o modal em celular e desktop, incluindo retorno do banco, Tab/Escape e movimento reduzido, antes de considerar a validação visual concluída.
+- A compilação foi confirmada na prévia da Vercel. Validar o modal em celular e desktop, incluindo retorno do banco, Tab/Escape e movimento reduzido, antes de considerar a validação visual concluída.
 - Não foram realizados testes de invasão contra produção, novas cobranças nem alterações no provedor de pagamento.
