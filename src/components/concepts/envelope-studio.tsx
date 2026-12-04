@@ -154,21 +154,21 @@ export function EnvelopeStudio({ embedded = false, packCount = 1, onOpenNext, ne
     setTilt({ x: 0, y: 0 }); setBack(false); cardDrag.current = null;
   }
   return <Root className={`${styles.studio}${embedded ? " envelope-inPanel" : ""}`} data-edition={edition.id} data-phase={phase} data-motion="full" data-rarity={reward?.rarity}>
-    <div className={styles.notice}>ESTÚDIO VISUAL <span>Prévia local · sem compra, sorteio ou movimentação de dados</span></div>
-    <header className={styles.header}>
+    {!embedded && <div className={styles.notice}>ESTÚDIO VISUAL <span>Prévia local · sem compra, sorteio ou movimentação de dados</span></div>}
+    {!embedded && <header className={styles.header}>
       <div className={styles.brand}><Image src="/brand/crest-v2.webp" width={48} height={56} alt="Brasão Os Caras das Legends" unoptimized /><span>OS CARAS<br />DAS LEGENDS</span></div>
       <Link className={styles.headerTag} href="/conceitos/envelopes/catalogo"><span /> VER CATÁLOGO →</Link>
-    </header>
+    </header>}
     <div className={styles.layout}>
-      <section className={styles.intro}>
+      {!embedded && <section className={styles.intro}>
         <span className={styles.eyebrow}>ABRA. DESCUBRA. COLECIONE.</span>
         <h1>Sua próxima<br /> história começa<br /> num <em>envelope.</em></h1>
         <p>O ritual de abrir um pacotinho, com a identidade dos Caras. Textura, lacre e uma nova peça para a sua coleção.</p>
         <ol className={styles.steps}><li><span>01</span><div><strong>Escolha</strong><small>Encontre o seu envelope.</small></div></li><li><span>02</span><div><strong>Revele</strong><small>Rompa o lacre e descubra a figurinha.</small></div></li><li><span>03</span><div><strong>Colecione</strong><small>Tudo fica junto no seu painel.</small></div></li></ol>
         <div className={styles.caution}><ShieldCheck size={18} /><p>Esta prévia sempre revela a mesma figurinha de exemplo. Preços, catálogo e probabilidades ainda serão definidos.</p></div>
-      </section>
-      <section className={styles.experience} aria-label="Demonstração da abertura do envelope">
-        <div className={styles.experienceTop}><span><span className={styles.dot} />{phase === "revealed" ? "REVELAÇÃO CONCLUÍDA" : "EXPERIMENTE A ABERTURA"}</span><button type="button" onClick={() => setSound(!sound)} aria-label={sound ? "Desligar som" : "Ligar som"} aria-pressed={sound}>{sound ? <Volume2 size={17} /> : <VolumeX size={17} />}</button></div>
+      </section>}
+      <section className={styles.experience} aria-label={embedded ? "Abertura dos pacotinhos" : "Demonstração da abertura do envelope"}>
+        <div className={styles.experienceTop}><span><span className={styles.dot} />{phase === "revealed" ? "REVELAÇÃO CONCLUÍDA" : embedded ? "SEUS PACOTINHOS" : "EXPERIMENTE A ABERTURA"}</span><button type="button" onClick={() => setSound(!sound)} aria-label={sound ? "Desligar som" : "Ligar som"} aria-pressed={sound}>{sound ? <Volume2 size={17} /> : <VolumeX size={17} />}</button></div>
         {!onReveal && !onBatchOpen && <div className={styles.tabs} role="group" aria-label="Variação visual do envelope">{categories.map((item, index) => <button type="button" key={item.id} aria-pressed={category === index} disabled={phase === "opening"} onClick={() => reset(index)}>{item.name}</button>)}</div>}
         <div className={styles.stage}>
           {onBatchOpen && phase === "opening" && <div className="envelope-batch-cards" aria-hidden="true">
@@ -219,16 +219,16 @@ export function EnvelopeStudio({ embedded = false, packCount = 1, onOpenNext, ne
           {phase === "revealed" && <div className="envelope-inspectControls"><p>Arraste a carta para explorar os reflexos e o ângulo.</p><button type="button" className={styles.secondary} onClick={() => { setBack(value => !value); setTilt({ x: 0, y: 0 }); }}>Ver {back ? "frente" : "verso"} <RotateCcw size={16} /></button></div>}
         </div>
       </section>
-      <aside className={styles.notes}>
+      {!embedded && <aside className={styles.notes}>
         <span className={styles.eyebrow}>UM OBJETO, VÁRIAS CAMADAS</span><h2>Feito para<br />parecer real.</h2>
         <div className={styles.note}><span>01</span><h3>Material</h3><p>Preto texturizado, reflexos de metal e acabamento dourado.</p></div>
         <div className={styles.note}><span>02</span><h3>Lacre destacável</h3><p>Uma peça independente, que se solta antes da abertura.</p></div>
         <div className={styles.note}><span>03</span><h3>Revelação em duas faces</h3><p>Primeiro o verso. Depois, a foto real da figurinha.</p></div>
         <div className={styles.delivery}><Package size={22} /><div><strong>Da abertura à sua caixa</strong><p>No produto final, a conquista seguirá para separação e envio pelo painel.</p></div></div>
-      </aside>
+      </aside>}
     </div>
-    <section className={styles.assetSection}><div><span className={styles.eyebrow}>BIBLIOTECA INICIAL</span><h2>As peças da experiência.</h2><p>Um conjunto reutilizável: o brasão original, o envelope em camadas e o verso da carta.</p></div><div className={styles.assetGrid}><div><div className={styles.assetPack}><Image src="/envelopes/envelope-master-v1.webp" fill sizes="120px" alt="Arte-base do envelope" unoptimized /></div><strong>01 · Envelope</strong><small>Corpo + frente + lacre</small></div><div><div className={styles.assetPack}><Image src="/envelopes/card-back-v1.webp" fill sizes="120px" alt="Verso da carta" unoptimized /></div><strong>02 · Verso da carta</strong><small>Fundo transparente</small></div><div><div className={styles.assetPack}><Image src="/brand/crest-v2.webp" fill sizes="120px" alt="Brasão original" unoptimized /></div><strong>03 · Identidade</strong><small>Marca preservada</small></div></div></section>
-    <footer className={styles.footer}>OS CARAS DAS LEGENDS <span>Conceito visual · versão 01 · nenhuma compra é realizada nesta página.</span></footer>
-    <dialog ref={collection} className={styles.collection} aria-label="Coleção de demonstração"><div><button type="button" className={styles.close} onClick={() => collection.current?.close()} aria-label="Fechar coleção"><X /></button><span className={styles.eyebrow}>COLEÇÃO DE EXEMPLO</span><h2>Sua coleção em um só lugar.</h2><div className={styles.collectionItem}><Image src="/landing/arremates/messi-ouro.webp" width={90} height={140} alt="Messi Ouro: exemplo do acervo" unoptimized /><div><strong>Messi Ouro</strong><p>Item ilustrativo · não adicionado à sua conta</p><span><Package size={15} /> Exemplo de acompanhamento do envio</span></div></div><button className={styles.primary} type="button" onClick={() => collection.current?.close()}>Voltar à demonstração</button></div></dialog>
+    {!embedded && <section className={styles.assetSection}><div><span className={styles.eyebrow}>BIBLIOTECA INICIAL</span><h2>As peças da experiência.</h2><p>Um conjunto reutilizável: o brasão original, o envelope em camadas e o verso da carta.</p></div><div className={styles.assetGrid}><div><div className={styles.assetPack}><Image src="/envelopes/envelope-master-v1.webp" fill sizes="120px" alt="Arte-base do envelope" unoptimized /></div><strong>01 · Envelope</strong><small>Corpo + frente + lacre</small></div><div><div className={styles.assetPack}><Image src="/envelopes/card-back-v1.webp" fill sizes="120px" alt="Verso da carta" unoptimized /></div><strong>02 · Verso da carta</strong><small>Fundo transparente</small></div><div><div className={styles.assetPack}><Image src="/brand/crest-v2.webp" fill sizes="120px" alt="Brasão original" unoptimized /></div><strong>03 · Identidade</strong><small>Marca preservada</small></div></div></section>}
+    {!embedded && <footer className={styles.footer}>OS CARAS DAS LEGENDS <span>Conceito visual · versão 01 · nenhuma compra é realizada nesta página.</span></footer>}
+    {!embedded && <dialog ref={collection} className={styles.collection} aria-label="Coleção de demonstração"><div><button type="button" className={styles.close} onClick={() => collection.current?.close()} aria-label="Fechar coleção"><X /></button><span className={styles.eyebrow}>COLEÇÃO DE EXEMPLO</span><h2>Sua coleção em um só lugar.</h2><div className={styles.collectionItem}><Image src="/landing/arremates/messi-ouro.webp" width={90} height={140} alt="Messi Ouro: exemplo do acervo" unoptimized /><div><strong>Messi Ouro</strong><p>Item ilustrativo · não adicionado à sua conta</p><span><Package size={15} /> Exemplo de acompanhamento do envio</span></div></div><button className={styles.primary} type="button" onClick={() => collection.current?.close()}>Voltar à demonstração</button></div></dialog>}
   </Root>;
 }
