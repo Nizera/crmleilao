@@ -309,4 +309,8 @@ html:has(.client-pack-checkout[open]),body:has(.client-pack-checkout[open]) { ov
 .envelope-payment-verify { width:100%; min-height:44px; border:1px solid var(--border); border-radius:10px }
 .envelope-payment-resume { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; padding:16px; margin-bottom:20px; border:1px solid var(--border); border-radius:16px }
 .envelope-payment-resume p { font-size:13px; color:var(--muted-foreground) }
+.envelope-payment-flow :is(button,summary,textarea):focus-visible,.envelope-payment-resume button:focus-visible { outline:2px solid var(--ouro); outline-offset:4px }
+.envelope-payment-product>div { min-width:0; overflow-wrap:anywhere }
+.envelope-payment-flow button { touch-action:manipulation }
+@media(prefers-reduced-motion:reduce) { .envelope-payment-flow .animate-spin { animation:none } }
 .client-envelope-foundPhoto>.envelope-photo-status { inset:0; background:transparent; color:var(--muted-foreground); display:grid; place-items:center; font-size:11px }

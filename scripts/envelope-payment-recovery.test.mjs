@@ -74,3 +74,9 @@ test('automatic polling is bounded and manual verification restarts it',async()=
  const h=harness();h.current.openPayment(order());await h.flush();for(let i=0;i<48;i++)await h.poll();assert.equal(h.calls.length,45);assert.equal(h.current.paused,true);
  await h.current.checkPayment();await h.flush();await h.poll();assert.equal(h.calls.length,47);assert.equal(h.current.paused,false);h.dispose();
 });
+test('closing a payment discards its in-flight inventory response',async()=>{
+ const h=harness();h.current.openPayment(order());await h.flush();let resolve;
+ h.setRequest(new Promise(r=>resolve=r));const pending=h.current.checkPayment();await h.flush();
+ h.current.closePayment();await h.flush();resolve({ok:true,data:order('paid')});await pending;await h.flush();
+ assert.equal(h.current.showPayment,false);assert.equal(h.current.payment,null);assert.equal(h.confirmations.length,0);h.dispose();
+});

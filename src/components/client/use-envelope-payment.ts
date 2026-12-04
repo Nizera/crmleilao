@@ -33,10 +33,13 @@ export function useEnvelopePayment(customerId: string, onConfirmed: (state: Enve
     setError(""); setPaused(false); setChecking(false); setPayment(order); setShowPayment(true);
   }
   function closePayment() {
+    // A response that began before dismissal must not overwrite later inventory actions.
+    state.current.generation++;
+    state.current.busy = false;
     const order = state.current.order;
     if (state.current.saved && (!order || pendingStatus(order.status))) save({...state.current.saved,dismissed:true});
     else save(null);
-    setPayment(null); setError(""); setShowPayment(false);
+    setPayment(null); setError(""); setChecking(false); setShowPayment(false);
   }
   async function check(manual = false, foreground = false) {
     const current = state.current;
