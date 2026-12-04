@@ -10,15 +10,15 @@ import { playEnvelopeSound } from "./envelope-sound";
 
 type Item = { id: string; type: string; name: string; image: string };
 type Reward = { player: string; rarity: string };
-export function EnvelopeStack({ items, single, batch, empty, onCollection }: {
-  items: Item[]; single: (id: string) => void; batch: (ids: string[]) => Promise<Reward[]>; empty: ReactNode; onCollection?: () => void;
+export function EnvelopeStack({ items, single, batch, empty, onCollection, initialIds = [] }: {
+  initialIds?: string[]; items: Item[]; single: (id: string) => void; batch: (ids: string[]) => Promise<Reward[]>; empty: ReactNode; onCollection?: () => void;
 }) {
   const groups = new Map<string, Item[]>();
   for (const item of items) {
     const group = groups.get(item.type);
     if (group) group.push(item); else groups.set(item.type, [item]);
   }
-  const [selection, select] = useState<Item[]>([]);
+  const [selection, select] = useState<Item[]>(() => items.filter(item => initialIds.includes(item.id)));
   const [results, setResults] = useState<Reward[]>([]);
   const [shown, show] = useState(0);
   const [busy, setBusy] = useState(false);

@@ -292,4 +292,21 @@ html:has(.client-pack-checkout[open]),body:has(.client-pack-checkout[open]) { ov
 .pack-open-one { min-height:44px }
 
 .envelope-photo-status { font-size:11px; line-height:1.4; color:var(--muted-foreground); text-align:center; padding:6px }
+.envelope-payment-flow { display:flex; flex-direction:column; align-items:center; gap:12px; text-align:center; padding:8px 0 }
+.envelope-payment-flow h2 { font-size:22px; font-weight:750; line-height:1.2; margin:0 }
+.envelope-payment-flow p { margin:0; font-size:14px; color:var(--muted-foreground); line-height:1.5 }
+.envelope-payment-flow .client-envelope-add { width:100%; min-height:48px; display:flex; align-items:center; justify-content:center; gap:10px }
+.envelope-payment-product { width:100%; display:flex; align-items:center; gap:16px; padding:12px; border:1px solid var(--border); border-radius:16px; text-align:left; background:var(--muted) }
+.envelope-payment-product img { width:58px; height:80px; object-fit:contain }
+.envelope-payment-product strong { display:block; font-size:18px }
+.envelope-payment-qr { width:clamp(130px,25dvh,180px); height:auto; object-fit:contain; border-radius:12px; padding:8px; background:white }
+.envelope-payment-code { width:100%; font-size:12px; text-align:left }
+.envelope-payment-code textarea { margin-top:8px; width:100%; min-height:70px; overflow-wrap:anywhere; font-size:12px; border:1px solid var(--border); border-radius:8px; padding:8px }
+.envelope-payment-check { width:58px; height:58px; display:grid; place-items:center; color:var(--primary); background:var(--muted); border:1px solid var(--primary); border-radius:50% }
+.envelope-payment-checking { min-height:180px; display:flex; flex-direction:column; justify-content:center; align-items:center; gap:18px; color:var(--primary) }
+.envelope-payment-pack { height:clamp(120px,26dvh,230px); width:auto; object-fit:contain }
+.envelope-payment-note,.envelope-payment-reference { font-size:12px; color:var(--muted-foreground) }
+.envelope-payment-verify { width:100%; min-height:44px; border:1px solid var(--border); border-radius:10px }
+.envelope-payment-resume { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; padding:16px; margin-bottom:20px; border:1px solid var(--border); border-radius:16px }
+.envelope-payment-resume p { font-size:13px; color:var(--muted-foreground) }
 .client-envelope-foundPhoto>.envelope-photo-status { inset:0; background:transparent; color:var(--muted-foreground); display:grid; place-items:center; font-size:11px }
