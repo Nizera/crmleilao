@@ -26,6 +26,6 @@ export default async function ClientEnvelopesPage({ searchParams }: {
     {demo && <p role="status" className="mb-4 rounded-xl border border-ouro/30 bg-ouro/10 p-3 text-center text-sm">Teste gratuito com aberturas ilimitadas. As descobertas da simulação ficam salvas neste navegador.</p>}
     {demo
       ? <ClientEnvelopeCollection key={customer.id} customerId={customer.id} />
-      : <EnvelopePanel initial={await loadEnvelopePanel(customer.id)} />}
+      : <EnvelopePanel key={customer.id} customerId={customer.id} initial={await loadEnvelopePanel(customer.id)} />}
   </div>;
 }
