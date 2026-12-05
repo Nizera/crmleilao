@@ -14,3 +14,11 @@ export async function requireEnvelopeAccess(customerId: string): Promise<Envelop
   if (!access.allowed) throw new Error("Os pacotinhos ainda não estão disponíveis para sua conta.");
   return access;
 }
+
+// Only the explicitly authorized test accounts can reach browser-only simulation.
+export async function canUseEnvelopeSimulation(customerId: string): Promise<boolean> {
+  const {data,error} = await createAdminClient().from("envelope_pilot_customers")
+    .select("customer_id").eq("customer_id",customerId).maybeSingle();
+  if (error) throw new Error("Não foi possível conferir a autorização de teste.");
+  return !!data;
+}

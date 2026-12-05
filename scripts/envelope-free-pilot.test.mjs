@@ -8,7 +8,7 @@ import * as jsx from 'react/jsx-runtime';
 const code=ts.transpileModule(fs.readFileSync('src/app/(client)/painel/(app)/envelopes/page.tsx','utf8'),{
   compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX},
 }).outputText;
-function harness({allowed=true,pilot=true,environment='production'}={}) {
+function harness({allowed=true,pilot=true,simulation=false,environment='production'}={}) {
   let loads=0;
   const exports={};
   vm.runInNewContext(code,{exports,process:{env:{NODE_ENV:environment}},require(name){
@@ -16,7 +16,7 @@ function harness({allowed=true,pilot=true,environment='production'}={}) {
     if(name==='next/navigation')return {notFound(){throw new Error('not found')}};
     if(name==='next/link')return {default:'a'};
     if(name==='@/lib/dal')return {requireCustomer:async()=>({customer:{id:'session-customer'}})};
-    if(name==='@/lib/envelope-access-server')return {getEnvelopeAccess:async id=>{assert.equal(id,'session-customer');return {allowed,pilot_only:pilot}}};
+    if(name==='@/lib/envelope-access-server')return {canUseEnvelopeSimulation:async id=>{assert.equal(id,'session-customer');return simulation;},getEnvelopeAccess:async id=>{assert.equal(id,'session-customer');return {allowed,pilot_only:pilot}}};
     if(name==='@/lib/envelopes-server')return {loadEnvelopePanel:async id=>{assert.equal(id,'session-customer');loads++;return {}}};
     if(name.includes('envelope-collection'))return {ClientEnvelopeCollection:'free-simulator'};
     if(name.includes('envelope-panel'))return {EnvelopePanel:'paid-panel'};
@@ -49,4 +49,15 @@ test('future public launch retains real checkout even if teste is requested',asy
 test('development simulation still works for an authorized account',async()=>{
   const h=harness({pilot:false,environment:'development'}),page=await h.page('teste');
   assert.ok(h.find(page,'free-simulator'));assert.equal(h.loads(),0);
+});
+
+test('only an allowlisted administrator defaults to isolated production simulation',async()=>{
+  const h=harness({simulation:true,pilot:false}),page=await h.page();
+  assert.ok(h.find(page,'free-simulator'));assert.equal(h.loads(),0);
+  const real=await h.page('real');assert.ok(h.find(real,'paid-panel'));assert.equal(h.loads(),1);
+});
+
+test('a public customer cannot opt into administrative simulation by URL',async()=>{
+  const h=harness({simulation:false,pilot:false}),page=await h.page('teste');
+  assert.ok(h.find(page,'paid-panel'));assert.ok(!h.find(page,'free-simulator'));assert.equal(h.loads(),1);
 });

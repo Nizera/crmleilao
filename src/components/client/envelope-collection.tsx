@@ -7,6 +7,7 @@ import { useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { z } from "zod";
 import { ArrowRight, Package, PackageOpen, Search, Sparkles, Trash2, X } from "lucide-react";
 import { packs, drawEnvelopeReward, type Pack } from "@/lib/envelope-demo";
+import { envelopeSimulationSeed } from "@/lib/envelope-simulation-seed";
 import { EnvelopeStudio } from "@/components/concepts/envelope-studio";
 import { EnvelopeStack } from "./envelope-stack";
 import { EnvelopeRarities } from "./envelope-rarities";
@@ -17,8 +18,8 @@ const recordSchema = z.object({ pack: z.enum(["lendas", "estrelas", "desafiante"
 const savedSchema = z.array(recordSchema);
 type DemoEnvelope = z.infer<typeof recordSchema>;
 
-function createDemoStore(storageKey: string) {
-  let memory = "";
+function createDemoStore(storageKey: string, initial: DemoEnvelope[] = []) {
+  let memory = initial.length ? JSON.stringify(initial) : "";
   let failed = false;
   const eventName = `envelope-demo:${storageKey}`;
   return {
@@ -59,13 +60,15 @@ function PackArtwork({ pack }: { pack: Pack }) {
   </div>;
 }
 
-export function ClientEnvelopeCollection({ customerId }: { customerId: string }) {
-  const [store] = useState(() => createDemoStore("ocdl:envelope-demo:v1:" + customerId));
+export function ClientEnvelopeCollection({ customerId, administrativeSimulation = false }: { customerId: string; administrativeSimulation?: boolean }) {
+  const [store] = useState(() => createDemoStore(
+    (administrativeSimulation ? "ocdl:envelope-admin-simulation:100:v1:" : "ocdl:envelope-demo:v1:") + customerId,
+    administrativeSimulation ? envelopeSimulationSeed(100) : []));
   const raw = useSyncExternalStore(store.subscribe, store.snapshot, serverSnapshot);
   const envelopes = useMemo(() => {
     try { return raw ? savedSchema.parse(JSON.parse(raw)) : []; } catch { return []; }
   }, [raw]);
-  const [tab, setTab] = useState<"catalog" | "envelopes" | "collection">("catalog");
+  const [tab, setTab] = useState<"catalog" | "envelopes" | "collection">(administrativeSimulation ? "envelopes" : "catalog");
   const [active, setActive] = useState<string | null>(null);
   const [pack, setPack] = useState<Pack>("lendas");
   const [quantity, setQuantity] = useState(1);
@@ -180,7 +183,7 @@ export function ClientEnvelopeCollection({ customerId }: { customerId: string })
     </section>}
     <p className="client-envelope-demoNote client-envelope-testNote">Modo de teste · compras gratuitas e aberturas ilimitadas. Descobertas salvas neste navegador.</p>
     {envelopes.length > 0 && <button className="client-envelope-clear" onClick={() => {
-      if (window.confirm("Limpar os pacotinhos e descobertas desta simulação?")) { store.save([]); setActive(null); setMessage("Simulação limpa."); }
+      if (window.confirm("Limpar os pacotinhos e descobertas desta simulação?")) { store.save(administrativeSimulation ? envelopeSimulationSeed(100) : []); setActive(null); setMessage(administrativeSimulation ? "Simulação reiniciada com 100 pacotinhos de cada tipo." : "Simulação limpa."); }
     }}><Trash2 size={14} /> Limpar simulação</button>}
     <dialog ref={confirm} className="client-pack-checkout pack-buy-dialog" aria-labelledby="pack-checkout-title">
       <div className="client-checkout-header"><span>Seu pacotinho</span><button type="button" aria-label="Fechar detalhes" onClick={() => confirm.current?.close()}><X size={22} /></button></div>
