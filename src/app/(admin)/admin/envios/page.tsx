@@ -2,6 +2,7 @@ import {findShipmentItems} from "@/lib/shipment-item-search-server";
 import {unifiedShipmentRows} from "@/lib/shipment-list";
 import { ShipmentsView } from "@/components/admin/shipments/shipments-view";
 import { listShipments, requireAdmin, type ShipmentPage } from "@/lib/dal";
+import { attachLots } from "@/lib/shipments-server";
 import { sfConfigured, sfSandbox } from "@/lib/superfrete";
 import {
   getOrigin,
@@ -53,21 +54,22 @@ export default async function EnviosPage({
   try {
     const [queueResult,firstLabels]=await Promise.all([
       listShipmentQueue({periodFrom:date,periodTo:date,q}),
-      listShipments({q,priceChanges:"all",status:"all",page:1,pageSize:50,batchDate:date}),
+      listShipments({q,priceChanges:"all",status:"all",page:1,pageSize:200,batchDate:date,attach:false}),
     ]);
     queue=queueResult.rows;queueTruncated=queueResult.truncated;data=firstLabels;
     const labelRows = [...data.rows];
-    // Paginas restantes das etiquetas em paralelo (lotes de 4), nao uma a uma.
-    const labelPages = Math.ceil(data.total / 50);
+    // Paginas restantes das etiquetas em paralelo (lotes de 4), sem repetir
+    // count exact nem anexar lotes por pagina: anexa uma vez no conjunto todo.
+    const labelPages = Math.ceil(data.total / 200);
     for (let start = 2; start <= labelPages; start += 4) {
       const pages = await Promise.all(
         Array.from({length: Math.min(4, labelPages - start + 1)}, (_, i) => start + i)
-          .map(labelPage => listShipments({q, status: "all", page: labelPage, pageSize: 50, batchDate: useQueue || ISO.test(rawDate) ? date : undefined})),
+          .map(labelPage => listShipments({q, status: "all", page: labelPage, pageSize: 200, batchDate: date, withCount:false, attach:false})),
       );
       for (const next of pages) labelRows.push(...next.rows);
     }
     queueTruncated ||= labelRows.length < data.total;
-    data = {...data, rows: labelRows};
+    data = {...data, rows: await attachLots(labelRows)};
   } catch (error) {
     if (error instanceof Error && /original_price|price_change_count|price_checked_at|price_difference|price_baseline_legacy/.test(error.message)) migrationFile = "0057_shipment_price_history.sql";
     if (
