@@ -101,18 +101,13 @@ export type Shipment = {
 };
 
 /**
- * Dimensões prováveis do pacote pela quantidade de lotes (peso de envelope).
- * Ajustáveis na tela antes da cotação — a mesma caixa vai para cálculo e
- * etiqueta (exigência da SuperFrete).
+ * Embalagem padrão da emissão: 10 × 8 × 13 cm e 0,3 kg, independente da
+ * quantidade de itens. Ajustável na tela antes da cotação — a mesma caixa
+ * vai para cálculo e etiqueta (exigência da SuperFrete).
  */
-export function defaultShipmentVolume(lotCount: number): ShipmentVolume {
-  const n = Math.max(1, lotCount);
-  return {
-    height: Math.min(30, 6 + (n - 1) * 3),
-    width: 16,
-    length: 23,
-    weight: Number((0.2 + n * 0.1).toFixed(1)),
-  };
+export function defaultShipmentVolume(lotCount?: number): ShipmentVolume {
+  void lotCount;
+  return { height: 10, width: 8, length: 13, weight: 0.3 };
 }
 
 /** Só antes da postagem dá para cancelar (regra da SuperFrete). */

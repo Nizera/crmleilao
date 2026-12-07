@@ -105,12 +105,7 @@ function ShipmentForm({
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [batchDate, setBatchDate] = useState("");
   const [contextDay, setContextDay] = useState(initialBatchDate);
-  const [volume, setVolume] = useState<Volume>({
-    height: 6,
-    width: 16,
-    length: 23,
-    weight: 0.3,
-  });
+  const [volume, setVolume] = useState<Volume>(defaultShipmentVolume());
   const [volumeTouched, setVolumeTouched] = useState(false);
   /** Editável; "0" (padrão) = sem seguro; a soma dos lotes é só a sugestão. */
   const [insurance, setInsurance] = useState("0");

@@ -133,8 +133,9 @@ export function LotsView({
   const allCancelled = reportIds.length > 0 && Object.values(reportSelection).every(item => item.status === "cancelled");
   const hasCancelled = Object.values(reportSelection).some(item => item.status === "cancelled");
   const recoverSelected = () => {
-    if (!allCancelled || reportCustomers.size !== 1 || pending) return;
-    if (!window.confirm(`Recuperar os ${reportIds.length} lotes selecionados de ${reportCustomer.name}? Todos voltarão para Aguardando pagamento com o prazo original reiniciado (12h no primeiro leilão de novos clientes, 24h nos demais). Advertências e bloqueios existentes não serão removidos. Nenhum Pix antigo será reutilizado.`)) return;
+    if (!allCancelled || pending) return;
+    const who = reportCustomers.size === 1 ? ` de ${reportCustomer.name}` : ` de ${reportCustomers.size} clientes`;
+    if (!window.confirm(`Recuperar os ${reportIds.length} lotes cancelados selecionados${who}? Todos voltarão para Aguardando pagamento com o prazo original reiniciado (12h no primeiro leilão de novos clientes, 24h nos demais). Advertências e bloqueios existentes não serão removidos. Nenhum Pix antigo será reutilizado. Se algum lote não puder ser recuperado, nenhum será alterado.`)) return;
     startTransition(async () => {
       const result = await recoverCancelledLotsAction(reportIds);
       if (!result.ok) { toast.error(result.error); return; }
@@ -144,8 +145,19 @@ export function LotsView({
   };
   const toggleReportLot=(lot:Lot,checked:boolean)=>{
     if(checked && reportIds.length>=200){toast.error("Selecione até 200 lotes por operação.");return;}
-    if(checked && reportCustomer && reportCustomer.customerId!==lot.customer_id){toast.error("Selecione apenas lotes do mesmo cliente.");return;}
     setReportSelection(previous=>{const next={...previous};if(checked)next[lot.id]={customerId:lot.customer_id,name:lot.customer?.name||"Cliente",status:lot.status};else delete next[lot.id];return next;});
+  };
+  const selectCancelledOnPage=()=>{
+    const cancelled=lots.filter(lot=>lot.status==="cancelled"&&lot.customer_id);
+    if(!cancelled.length){toast.info("Nenhum lote cancelado nesta página.");return;}
+    setReportSelection(previous=>{
+      const next={...previous};
+      for(const lot of cancelled){
+        if(Object.keys(next).length>=200) break;
+        next[lot.id]={customerId:lot.customer_id,name:lot.customer?.name||"Cliente",status:lot.status};
+      }
+      return next;
+    });
   };
   const downloadReport=async()=>{
     if(!reportIds.length||reportCustomers.size!==1||downloadingReport)return;
@@ -430,11 +442,12 @@ export function LotsView({
 
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/20 p-3">
         <div className="min-w-0 text-sm">
-          {reportIds.length ? <><p className="break-words font-medium">{reportCustomer?.name} · {reportIds.length} lote(s) selecionado(s)</p><p className="text-xs text-muted-foreground">Selecione apenas cancelados para recuperar, ou lotes ativos para gerar o PDF.</p></> : <p className="text-muted-foreground">Selecione lotes de um mesmo cliente para baixar o PDF ou recuperar cancelados.</p>}
+          {reportIds.length ? <><p className="break-words font-medium">{reportCustomers.size===1?reportCustomer?.name:`${reportCustomers.size} clientes`} · {reportIds.length} lote(s) selecionado(s)</p><p className="text-xs text-muted-foreground">Selecione apenas cancelados para recuperar em massa (pode ser de vários clientes), ou lotes ativos de um mesmo cliente para gerar o PDF.</p></> : <p className="text-muted-foreground">Selecione lotes cancelados para recuperar em massa, ou lotes de um mesmo cliente para baixar o PDF.</p>}
         </div>
         <div className="flex flex-wrap gap-2">
           {reportIds.length>0 && <Button type="button" variant="ghost" disabled={downloadingReport||pending} onClick={()=>setReportSelection({})}>Limpar seleção</Button>}
-          <Button type="button" variant="outline" disabled={!allCancelled||reportCustomers.size!==1||pending||downloadingReport} onClick={recoverSelected}><RotateCcw />{pending?"Recuperando…":"Recuperar selecionados"}</Button>
+          <Button type="button" variant="outline" disabled={pending||downloadingReport} onClick={selectCancelledOnPage}>Selecionar cancelados da página</Button>
+          <Button type="button" variant="outline" disabled={!allCancelled||pending||downloadingReport} onClick={recoverSelected}><RotateCcw />{pending?"Recuperando…":"Recuperar selecionados"}</Button>
           <Button type="button" variant="outline" disabled={!reportIds.length||reportCustomers.size!==1||downloadingReport||pending||hasCancelled} onClick={downloadReport}><Download />{downloadingReport?"Gerando PDF…":"Baixar relatório"}</Button>
         </div>
       </div>
@@ -460,7 +473,7 @@ export function LotsView({
             {lots.map((lot) => (
               <TableRow key={lot.id} data-state={reportSelection[lot.id]?"selected":undefined}>
                 <TableCell>
-                  <input type="checkbox" className="size-4 accent-yellow-500" aria-label={`Selecionar lote ${lot.code} para ações`} checked={!!reportSelection[lot.id]} disabled={downloadingReport||pending||!lot.customer_id||!!(reportCustomer&&reportCustomer.customerId!==lot.customer_id)} title={reportCustomer&&reportCustomer.customerId!==lot.customer_id?"Limpe a seleção para escolher outro cliente":"Selecionar lote do cliente"} onChange={event=>toggleReportLot(lot,event.target.checked)} />
+                  <input type="checkbox" className="size-4 accent-yellow-500" aria-label={`Selecionar lote ${lot.code} para ações`} checked={!!reportSelection[lot.id]} disabled={downloadingReport||pending||!lot.customer_id} title="Selecionar lote" onChange={event=>toggleReportLot(lot,event.target.checked)} />
                 </TableCell>
                 <TableCell className="font-mono text-xs">{lot.code}</TableCell>
                 <TableCell className="whitespace-nowrap tabular-nums">

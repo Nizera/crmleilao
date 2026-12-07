@@ -42,3 +42,9 @@ test('etiquetas nao repetem count exact nem attach por pagina', () => {
   assert.match(page, /rows: await attachLots\(labelRows\)/);
   assert.match(read('src/lib/dal.ts'), /params\.withCount === false/);
 });
+
+test('embalagem padrao da etiqueta e 10x8x13 com 0,3 kg', () => {
+  const source = read('src/lib/shipments.ts');
+  assert.match(source, /return \{ height: 10, width: 8, length: 13, weight: 0\.3 \}/);
+  assert.match(read('src/components/admin/shipments/shipment-form-sheet.tsx'), /useState<Volume>\(defaultShipmentVolume\(\)\)/);
+});
