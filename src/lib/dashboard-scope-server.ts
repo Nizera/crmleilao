@@ -4,11 +4,11 @@ import { createAdminClient } from "@/lib/supabase/admin";
 /** Etiquetas pela data prevista do envio, independente da data de cadastro dos itens. */
 export async function fetchScheduledShipments(db: ReturnType<typeof createAdminClient>, from: string, through: string) {
   const rows: {id:string;status:string}[] = [];
-  for (let offset=0;;offset+=500) {
-    const {data,error}=await db.from("shipments").select("id,status").gte("batch_date",from).lte("batch_date",through).order("id").range(offset,offset+499);
+  for (let offset=0;;offset+=1000) {
+    const {data,error}=await db.from("shipments").select("id,status").gte("batch_date",from).lte("batch_date",through).order("id").range(offset,offset+999);
     if(error)return {data:[],error};
     rows.push(...(data??[]));
-    if((data?.length??0)<500)break;
+    if((data?.length??0)<1000)break;
   }
   return {data:rows,error:null};
 }
@@ -25,13 +25,13 @@ export async function fetchScopeRows<T>(
     const groups=[unique.slice(index,index+100),unique.slice(index+100,index+200)].filter(ids=>ids.length);
     const results=await Promise.all(groups.map(async ids=>{
       const groupRows:T[]=[];
-      for(let offset=0;;offset+=500){
+      for(let offset=0;;offset+=1000){
         let query=db.from(table).select(select).in(column,ids);
         for(const key of order)query=query.order(key,{ascending:true});
-        const {data,error}=await query.range(offset,offset+499);
+        const {data,error}=await query.range(offset,offset+999);
         if(error)return {data:[] as T[],error};
         const page=(data??[]) as unknown as T[];groupRows.push(...page);
-        if(page.length<500)break;
+        if(page.length<1000)break;
       }
       return {data:groupRows,error:null};
     }));

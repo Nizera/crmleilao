@@ -25,13 +25,18 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
   let pausedQuery=db.from("raffle_campaigns").select("id",{count:"exact",head:true}).is("archived_at",null).eq("status","paused");
   let awardsQuery=createAdminClient().from("raffle_awards").select("id,logistics:logistics_pending!inner(moved_at,cancelled_at),order:raffle_orders!inner(status)",{count:"exact",head:true}).gte("created_at",from).lte("created_at",now.toISOString()).is("logistics.moved_at",null).is("logistics.cancelled_at",null).eq("order.status","paid");
   if(selection.active){pausedQuery=pausedQuery.in("id",selection.ids);awardsQuery=awardsQuery.in("campaign_id",selection.ids);}
-  const [presentation,campaigns,paused,awards,allCampaigns,allPresentation]=await Promise.all([
-    selection.active?readRafflePresentation(selection.ids).catch(()=>null):globalPresentation,
+  const [campaigns,paused,awards,allCampaigns,allPresentation]=await Promise.all([
     campaignsQuery.order("created_at",{ascending:false}).limit(selection.active?100:6),
     pausedQuery,awardsQuery,
     db.from("raffle_campaigns").select("id,title,status,total_numbers,archived_at").order("created_at",{ascending:false}).limit(501),
     globalPresentation,
   ]);
+  // Com a leitura global completa, a selecao sai dela; so busca de novo se
+  // a global truncou (a selecionada pode alcancar pedidos mais antigos).
+  const presentation = !selection.active ? allPresentation
+    : allPresentation?.complete
+      ? { orders: allPresentation.orders.filter(o => selection.ids.includes(o.campaign_id)), summaries: allPresentation.summaries, complete: true }
+      : await readRafflePresentation(selection.ids).catch(()=>null);
   const options=(allCampaigns.data??[]).slice(0,500).map(c=>({id:c.id,title:c.title,status:c.status,total_numbers:c.total_numbers,archived:Boolean(c.archived_at),paid:allPresentation?.complete?(allPresentation.summaries[c.id]?.paid??0):null}));
   const filteredOrders=raffleDashboardOrders(presentation?.orders??[],selection.active?selection.ids:undefined);
   const usable = presentation?.complete;

@@ -18,23 +18,26 @@ export default async function EnvelopeAdminPage({ searchParams, view }: { search
   const period = dashboardPeriod(params), db = createAdminClient();
   const page = Math.max(1, Math.min(10000, Number.parseInt(one("page")) || 1));
   const dayFrom = period.startUtc, dayEnd = period.endUtc;
+  // Stats so na visao geral e catalogo so na configuracao: as outras abas
+  // nao pagam essas consultas (catalogo traz jogadores/probabilidades).
   const [statsResult, config, settings] = await Promise.all([
-    db.rpc("envelope_dashboard_window", { p_from: period.startUtc, p_to: period.endUtc }),
-    db.from("envelope_catalog").select("*").order("price_cents", { ascending: false }),
-    db.from("envelope_settings").select("*").eq("id", true).single(),
+    tab === "resumo" ? db.rpc("envelope_dashboard_window", { p_from: period.startUtc, p_to: period.endUtc }) : Promise.resolve({ data: null, error: null }),
+    tab === "configuracao" ? db.from("envelope_catalog").select("id,name,price_cents,image,players,chances,active").order("price_cents", { ascending: false }) : Promise.resolve({ data: [], error: null }),
+    db.from("envelope_settings").select("id,pilot_only,enabled,fee_percent").eq("id", true).single(),
   ]);
   if (statsResult.error || config.error || settings.error) throw new Error("Não foi possível carregar os pacotinhos. Confira a migration do módulo.");
-  const stats = statsResult.data as Stats; const catalogs = config.data as EnvelopeCatalog[];
+  const stats = (statsResult.data ?? { gross_cents: 0, fees_cents: 0, refunds_cents: 0, freight_cents: 0, sold: 0, orders: 0, review_cents: 0, opened: 0, unopened: 0, distribution: [] }) as Stats;
+  const catalogs = (config.data ?? []) as EnvelopeCatalog[];
   let orders: OrderRow[] = [], units: UnitRow[] = [], total = 0;
   if (tab === "compras") {
-    let q = db.from("envelope_orders").select("*,customer:customers!inner(name,phone_e164)", { count: "exact" }).gte("created_at", dayFrom).lt("created_at", dayEnd);
+    let q = db.from("envelope_orders").select("id,code,created_at,kind,quantity,snapshot,amount_cents,status,mp_order_id,customer:customers!inner(name,phone_e164)", { count: "exact" }).gte("created_at", dayFrom).lt("created_at", dayEnd);
     if (one("q")) q = q.ilike("customer.name", `%${one("q").replace(/[%_]/g, "")}%`);
     if (Object.keys(envelopePaymentLabels).includes(one("status"))) q = q.eq("status", one("status"));
     const result = await q.order("created_at", { ascending: false }).order("id").range((page - 1) * 50, page * 50 - 1);
     if (result.error) throw result.error; orders = result.data as unknown as OrderRow[]; total = result.count ?? 0;
   }
   if (tab === "figurinhas") {
-    let q = db.from("envelope_units").select("*,customer:customers!inner(name,phone_e164),order:envelope_orders(*),logistics:logistics_pending(moved_at,shipment_id,shipping_date,cancelled_at,shipment:shipments(status,tracking_code))", { count: "exact" })
+    let q = db.from("envelope_units").select("id,customer_id,player,rarity,opened_at,logistics_id,customer:customers!inner(name,phone_e164),order:envelope_orders(id,code,catalog_id,snapshot,amount_cents,quantity,status),logistics:logistics_pending(moved_at,shipment_id,shipping_date,cancelled_at,shipment:shipments(status,tracking_code))", { count: "exact" })
       .not("opened_at", "is", null).gte("opened_at", dayFrom).lt("opened_at", dayEnd);
     if (one("q")) q = q.ilike("customer.name", `%${one("q").replace(/[%_]/g, "")}%`);
     if (["Lilás", "Bronze", "Prata", "Dourada"].includes(one("rarity"))) q = q.eq("rarity", one("rarity"));

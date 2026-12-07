@@ -119,7 +119,7 @@ export function SeparationReportView({ initialDate, initialReport }: Props) {
     };
     window.addEventListener("focus", refresh);
     document.addEventListener("visibilitychange", refresh);
-    const interval = window.setInterval(refresh, 60_000);
+    const interval = window.setInterval(refresh, 120_000);
     return () => {
       disposed = true;
       window.removeEventListener("focus", refresh);

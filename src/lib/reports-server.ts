@@ -7,8 +7,8 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { isChargeActive } from "@/lib/charges";
 import { resolveStoreDeclaredValue } from "@/lib/store-shipping";
 
-/** Lotes por página, abaixo do limite padrão do PostgREST. */
-const REPORT_LOTS_PAGE_SIZE = 500;
+/** Lotes por página, no limite padrão do PostgREST. */
+const REPORT_LOTS_PAGE_SIZE = 1000;
 
 export type SeparationLot = {
   id: string;
@@ -86,29 +86,52 @@ type LotRow = {
 
 type ReportStoreRow = NonNullable<SeparationCustomer["storeOrders"]>[number] & {customer_id:string;created_at:string;shippingDate:string};
 
-async function loadReportStoreOrders(): Promise<ReportStoreRow[]> {
+const REPORT_STORE_SELECT = "id,code,customer_id,created_at,boxed_at,fulfillment_status,shipping_declared_value,shipment:shipments(batch_date,status),items:store_order_items(name,quantity,delivery_kind,unit_cash,unit_coins)";
+
+async function loadReportStoreOrders(shippingDate?: string): Promise<ReportStoreRow[]> {
   const admin=createAdminClient();
-  const result:ReportStoreRow[]=[];
-  for(let from=0;;from+=REPORT_LOTS_PAGE_SIZE){
-    const {data,error}=await admin.from("store_orders")
-      .select("id,code,customer_id,created_at,boxed_at,fulfillment_status,shipping_declared_value,shipment:shipments(batch_date,status),items:store_order_items(name,quantity,delivery_kind,unit_cash,unit_coins)")
-      .eq("payment_status","paid")
-      .order("created_at").order("id").range(from,from+REPORT_LOTS_PAGE_SIZE-1);
-    if(error)throw new Error("Não foi possível conferir os pedidos da loja para a separação.");
-    for (const order of data ?? []) {
-      const physical = order.items?.filter(item => item.delivery_kind === "physical") ?? [];
-      if (!physical.length) continue;
-      const shipment = (Array.isArray(order.shipment) ? order.shipment[0] : order.shipment) as {batch_date?: string; status?: string} | null;
-      result.push({...order,
-        shipping_declared_value: resolveStoreDeclaredValue(order.shipping_declared_value, physical),
-        shippingDate: shipment?.status !== "cancelled" && shipment?.batch_date || nextShippingDate(spDayOf(order.created_at)),
-        dispatched: order.fulfillment_status === "fulfilled" || ["posted", "delivered"].includes(shipment?.status ?? ""),
-      } as ReportStoreRow);
+  const byId=new Map<string,ReportStoreRow>();
+  const collect=async(build:(from:number,to:number)=>PromiseLike<{data:unknown[]|null;error:{message:string}|null}>)=>{
+    for(let from=0;;from+=REPORT_LOTS_PAGE_SIZE){
+      const {data,error}=await build(from,from+REPORT_LOTS_PAGE_SIZE-1);
+      if(error)throw new Error("Não foi possível conferir os pedidos da loja para a separação.");
+      for (const raw of data ?? []) {
+        const order=raw as {id:string;created_at:string;fulfillment_status:string;shipping_declared_value:number|null;shipment:{batch_date?:string;status?:string}|{batch_date?:string;status?:string}[]|null;items:{name:string;quantity:number;delivery_kind:string;unit_cash:number|string;unit_coins:number|string}[]|null};
+        const physical = order.items?.filter(item => item.delivery_kind === "physical") ?? [];
+        if (!physical.length) continue;
+        const shipment = (Array.isArray(order.shipment) ? order.shipment[0] : order.shipment) as {batch_date?: string; status?: string} | null;
+        byId.set(order.id,{...order,
+          shipping_declared_value: resolveStoreDeclaredValue(order.shipping_declared_value, physical),
+          shippingDate: shipment?.status !== "cancelled" && shipment?.batch_date || nextShippingDate(spDayOf(order.created_at)),
+          dispatched: order.fulfillment_status === "fulfilled" || ["posted", "delivered"].includes(shipment?.status ?? ""),
+        } as unknown as ReportStoreRow);
+      }
+      if((data?.length??0)<REPORT_LOTS_PAGE_SIZE)return;
     }
-    if((data?.length??0)<REPORT_LOTS_PAGE_SIZE)return result;
+  };
+  if (!shippingDate) {
+    await collect((from,to)=>admin.from("store_orders").select(REPORT_STORE_SELECT)
+      .eq("payment_status","paid").order("created_at").order("id").range(from,to));
+    return [...byId.values()];
   }
+  // Um dia so precisa de: pedidos cuja etiqueta cai no dia, mais pedidos sem
+  // etiqueta valida criados nos 7 dias anteriores (proxima terca = o dia).
+  // Antes lia todo o historico pago da loja a cada relatorio/polling.
+  const windowStart=new Date(Date.parse(`${shippingDate}T00:00:00Z`)-7*86400000).toISOString().slice(0,10);
+  await Promise.all([
+    collect((from,to)=>admin.from("store_orders")
+      .select(REPORT_STORE_SELECT.replace("shipment:shipments(","shipment:shipments!inner("))
+      .eq("payment_status","paid").eq("shipment.batch_date",shippingDate)
+      .order("created_at").order("id").range(from,to)),
+    collect((from,to)=>admin.from("store_orders").select(REPORT_STORE_SELECT)
+      .eq("payment_status","paid")
+      .gte("created_at",`${windowStart}T00:00:00-03:00`).lt("created_at",`${shippingDate}T00:00:00-03:00`)
+      .order("created_at").order("id").range(from,to)),
+  ]);
+  return [...byId.values()].filter(order=>order.shippingDate===shippingDate);
 }
 
+function chunksOf<T>(items:T[],size:number):T[][]{const out:T[][]=[];for(let i=0;i<items.length;i+=size)out.push(items.slice(i,i+size));return out;}
 function uniqueItems<T extends {id:string}>(items:T[]):T[]{return [...new Map(items.map(item=>[item.id,item])).values()];}
 function deduplicateCustomers(customers:SeparationCustomer[]):SeparationCustomer[]{
   return customers.map(customer=>({...customer,lots:uniqueItems(customer.lots),logisticsPending:uniqueItems(customer.logisticsPending??[]),storeOrders:uniqueItems(customer.storeOrders??[])}));
@@ -129,53 +152,63 @@ export async function getSeparationReport(
   // Uma única consulta pela data prevista do item evita repetir prêmios entre
   // dias ou incluí-los novamente pela data da etiqueta.
   type PendingRow = { shipping_date: string; id: string; code: string; title: string; quantity: number; reason: string; source_kind: string; shipping_declared_value: number; moved_at: string | null; customers: LotRow["customers"]; shipment?: { code: string; status: string } | null };
-  const pendingRows: PendingRow[] = [];
-  const warnings: string[] = [];
-  for (let from = 0; ; from += REPORT_LOTS_PAGE_SIZE) {
-    const pendingQuery = admin.from("logistics_pending")
-      .select("shipping_date,id,code,title,quantity,reason,source_kind,shipping_declared_value,moved_at,shipment:shipments(code,batch_date,status),customers(id,name,phone_e164,address_cep,address_street,address_number,address_complement,address_district,address_city,address_state)")
-      .eq("shipping_date", shippingDate).is("cancelled_at", null)
-      .order("shipping_date").order("id").range(from, from + REPORT_LOTS_PAGE_SIZE - 1);
-    const { data, error } = await pendingQuery;
-    if (error) {
-      if (["PGRST205", "42P01"].includes(error.code)) {
-        warnings.push("As pendências logísticas não foram carregadas: aplique a migration 0035 no Supabase e atualize a tela. Este relatório contém somente os itens disponíveis; não use para concluir a separação de reposições.");
-        break;
+  const loadPending = async () => {
+    const pendingRows: PendingRow[] = [];
+    const warnings: string[] = [];
+    for (let from = 0; ; from += REPORT_LOTS_PAGE_SIZE) {
+      const pendingQuery = admin.from("logistics_pending")
+        .select("shipping_date,id,code,title,quantity,reason,source_kind,shipping_declared_value,moved_at,shipment:shipments(code,batch_date,status),customers(id,name,phone_e164,address_cep,address_street,address_number,address_complement,address_district,address_city,address_state)")
+        .eq("shipping_date", shippingDate).is("cancelled_at", null)
+        .order("shipping_date").order("id").range(from, from + REPORT_LOTS_PAGE_SIZE - 1);
+      const { data, error } = await pendingQuery;
+      if (error) {
+        if (["PGRST205", "42P01"].includes(error.code)) {
+          warnings.push("As pendências logísticas não foram carregadas: aplique a migration 0035 no Supabase e atualize a tela. Este relatório contém somente os itens disponíveis; não use para concluir a separação de reposições.");
+          break;
+        }
+        throw new Error("Não foi possível conferir as pendências logísticas. Tente novamente antes de separar os envios.");
       }
-      throw new Error("Não foi possível conferir as pendências logísticas. Tente novamente antes de separar os envios.");
+      const page = (data ?? []) as unknown as PendingRow[];
+      pendingRows.push(...page);
+      if (page.length < REPORT_LOTS_PAGE_SIZE) break;
     }
-    const page = (data ?? []) as unknown as PendingRow[];
-    pendingRows.push(...page);
-    if (page.length < REPORT_LOTS_PAGE_SIZE) break;
-  }
 
-  const rows: LotRow[] = [];
-  for (let from = 0; ; from += REPORT_LOTS_PAGE_SIZE) {
-    const { data, error } = await admin
-      .from("lots")
-      .select(
-        `id, code, title, description, status, created_at, moved_at, auction_date, arremate_value, voucher_amount, charge_id,
-         customers(id, name, phone_e164, address_cep, address_street, address_number, address_complement, address_district, address_city, address_state)`,
-      )
-      .eq("shipping_date", shippingDate)
-      .neq("status", "cancelled")
-      .order("created_at", { ascending: true })
-      .order("id", { ascending: true })
-      .range(from, from + REPORT_LOTS_PAGE_SIZE - 1);
+    return { pendingRows, warnings };
+  };
+  const loadLots = async () => {
+    const rows: LotRow[] = [];
+    for (let from = 0; ; from += REPORT_LOTS_PAGE_SIZE) {
+      const { data, error } = await admin
+        .from("lots")
+        .select(
+          `id, code, title, description, status, created_at, moved_at, auction_date, arremate_value, voucher_amount, charge_id,
+           customers(id, name, phone_e164, address_cep, address_street, address_number, address_complement, address_district, address_city, address_state)`,
+        )
+        .eq("shipping_date", shippingDate)
+        .neq("status", "cancelled")
+        .order("created_at", { ascending: true })
+        .order("id", { ascending: true })
+        .range(from, from + REPORT_LOTS_PAGE_SIZE - 1);
 
-    if (error) throw new Error(`Falha ao montar relatório: ${error.message}`);
-    const page = (data ?? []) as unknown as LotRow[];
-    rows.push(...page);
-    if (page.length < REPORT_LOTS_PAGE_SIZE) break;
-  }
-  const physicalStore = (preloadedStore ?? await loadReportStoreOrders()).filter(order=>order.shippingDate===shippingDate);
+      if (error) throw new Error(`Falha ao montar relatório: ${error.message}`);
+      const page = (data ?? []) as unknown as LotRow[];
+      rows.push(...page);
+      if (page.length < REPORT_LOTS_PAGE_SIZE) break;
+    }
+    return rows;
+  };
+  const [{ pendingRows, warnings }, rows, storeOrders] = await Promise.all([
+    loadPending(), loadLots(),
+    preloadedStore ? Promise.resolve([] as ReportStoreRow[]) : loadReportStoreOrders(shippingDate),
+  ]);
+  const physicalStore = preloadedStore ? preloadedStore.filter(order=>order.shippingDate===shippingDate) : storeOrders;
 
   // Um pacote liberado já passou pela conferência: pendências de outra data
   // não podem retirar seu conteúdo da separação nem do histórico impresso.
   const releasedLotIds = new Set<string>();
   const dispatchedLotIds = new Set<string>();
-  for (let from = 0; from < rows.length; from += 200) {
-    const ids = rows.slice(from, from + 200).map(row => row.id);
+  await Promise.all(chunksOf(rows,200).map(async chunk => {
+    const ids = chunk.map(row => row.id);
     const links = await admin.from("shipment_lots")
         .select("lot_id,shipment:shipments!inner(batch_date,status)")
         .in("lot_id", ids).eq("shipment.batch_date", shippingDate)
@@ -186,14 +219,13 @@ export async function getSeparationReport(
       const shipment = Array.isArray(link.shipment) ? link.shipment[0] : link.shipment;
       if (shipment && ["posted","delivered"].includes(shipment.status)) dispatchedLotIds.add(link.lot_id);
     }
-  }
+  }));
 
   const candidateIds = [...new Set([...rows.map((row) => row.customers?.id).filter((id): id is string => Boolean(id)),...physicalStore.map(o=>o.customer_id)])];
   const paymentBlockedCustomers=new Set<string>();
   const freightBlockedCustomers=new Set<string>();
   const blockedCustomers=new Set<string>();
-  for(let from=0;from<candidateIds.length;from+=100){
-   const ids=candidateIds.slice(from,from+100);
+  await Promise.all(chunksOf(candidateIds,100).map(async ids=>{
    const [pending,freights,storePending]=await Promise.all([
     admin.from('lots').select('customer_id,charge_id').in('customer_id',ids).eq('status','pending_payment').lte('shipping_date',shippingDate),
     admin.rpc('shipping_freight_states',{p_customers:ids}),
@@ -214,7 +246,7 @@ export async function getSeparationReport(
    for(const row of pending.data??[])paymentBlockedCustomers.add(row.customer_id);
    for(const row of freights.data??[])if(row.status!=='paid')freightBlockedCustomers.add(row.customer_id);
    for(const row of storePending.data??[])if(row.items.some(i=>i.delivery_kind==='physical'))paymentBlockedCustomers.add(row.customer_id);
-  }
+  }));
   for(const id of candidateIds)if(paymentBlockedCustomers.has(id)||freightBlockedCustomers.has(id))blockedCustomers.add(id);
   const eligibleRows = rows.filter(row => {
     if (!row.customers || !["paid", "shipped", "delivered"].includes(row.status)) return false;
@@ -226,11 +258,15 @@ export async function getSeparationReport(
   const itemIds = eligibleRows.map((row) => row.id);
   const itemsByLot = new Map<string, string[]>();
   const searchableItemsByLot = new Map<string,string[]>();
-  for(let from=0;from<itemIds.length;from+=200) {
+  const notesPromise = loadNotes("lot", rows.map((row) => row.id));
+  const itemChunks = await Promise.all(chunksOf(itemIds,200).map(async ids => {
     const { data: items, error: itemsError } = await admin.from("lot_items")
-      .select("lot_id, qty, applied, color, player:players(name)").in("lot_id", itemIds.slice(from,from+200));
+      .select("lot_id, qty, applied, color, player:players(name)").in("lot_id", ids);
     if (itemsError) throw new Error(`Falha ao carregar itens movimentados: ${itemsError.message}`);
-    for (const item of items ?? []) {
+    return items ?? [];
+  }));
+  for (const items of itemChunks) {
+    for (const item of items) {
       const player = item.player as unknown as { name: string } | null;
       const details = `${item.qty} × ${player?.name ?? "Item"} · ${item.color}`;
       searchableItemsByLot.set(item.lot_id,[...(searchableItemsByLot.get(item.lot_id)??[]),details]);
@@ -238,7 +274,7 @@ export async function getSeparationReport(
       itemsByLot.set(item.lot_id, [...(itemsByLot.get(item.lot_id) ?? []), details]);
     }
   }
-  const notes = await loadNotes("lot", rows.map((row) => row.id));
+  const notes = await notesPromise;
 
   // Agrupa por cliente preservando a ordem de chegada dos lotes.
   const byCustomer = new Map<string, SeparationCustomer>();

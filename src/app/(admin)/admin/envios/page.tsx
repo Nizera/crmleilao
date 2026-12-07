@@ -57,10 +57,14 @@ export default async function EnviosPage({
     ]);
     queue=queueResult.rows;queueTruncated=queueResult.truncated;data=firstLabels;
     const labelRows = [...data.rows];
-    for (let labelPage = 2; labelRows.length < data.total; labelPage++) {
-      const next = await listShipments({q, status: "all", page: labelPage, pageSize: 50, batchDate: useQueue || ISO.test(rawDate) ? date : undefined});
-      if (!next.rows.length) break;
-      labelRows.push(...next.rows);
+    // Paginas restantes das etiquetas em paralelo (lotes de 4), nao uma a uma.
+    const labelPages = Math.ceil(data.total / 50);
+    for (let start = 2; start <= labelPages; start += 4) {
+      const pages = await Promise.all(
+        Array.from({length: Math.min(4, labelPages - start + 1)}, (_, i) => start + i)
+          .map(labelPage => listShipments({q, status: "all", page: labelPage, pageSize: 50, batchDate: useQueue || ISO.test(rawDate) ? date : undefined})),
+      );
+      for (const next of pages) labelRows.push(...next.rows);
     }
     queueTruncated ||= labelRows.length < data.total;
     data = {...data, rows: labelRows};

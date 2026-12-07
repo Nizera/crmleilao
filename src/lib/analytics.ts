@@ -77,12 +77,27 @@ async function computeDashboardStats(asOf: string, from?: string, to?: string): 
   const scheduledPromise=fetchScheduledShipments(db,period.from.slice(0,10),spDayOf(Date.parse(period.endUtc)-1));
   const allLots: ScopeLot[] = [];
   let lotsError: { message: string } | null = null;
-  for (let offset = 0; ; offset += 500) {
-    const { data, error } = await db.from("lots").select(LOT_SELECT).is("payment_expired_at",null).order("id", { ascending: true }).range(offset, offset + 499);
-    if (error) { lotsError = error; break; }
-    const page = (data ?? []) as unknown as ScopeLot[];
-    allLots.push(...page);
-    if (page.length < 500) break;
+  // Historico completo ainda e necessario (total, mes anterior, recebimentos
+  // por paid_at e primeiro lote do frete), mas as paginas de 1000 sao lidas
+  // em lotes paralelos depois da primeira pagina cheia.
+  const fetchLotPage = async (offset: number) => {
+    const { data, error } = await db.from("lots").select(LOT_SELECT).is("payment_expired_at",null).order("id", { ascending: true }).range(offset, offset + 999);
+    return { page: (data ?? []) as unknown as ScopeLot[], error };
+  };
+  const firstPage = await fetchLotPage(0);
+  if (firstPage.error) lotsError = firstPage.error;
+  else {
+    allLots.push(...firstPage.page);
+    for (let offset = 1000; firstPage.page.length === 1000; offset += 4000) {
+      const batch = await Promise.all([0, 1000, 2000, 3000].map(step => fetchLotPage(offset + step)));
+      let done = false;
+      for (const result of batch) {
+        if (result.error) { lotsError = result.error; done = true; break; }
+        allLots.push(...result.page);
+        if (result.page.length < 1000) { done = true; break; }
+      }
+      if (done) break;
+    }
   }
   const scoped = allLots.filter(lot => isInAuctionPeriod(lot.created_at, period));
   const active = scoped.filter(lot => lot.status !== "cancelled");
@@ -176,4 +191,4 @@ async function computeDashboardStats(asOf: string, from?: string, to?: string): 
   };
 }
 
-export const getDashboardStats = unstable_cache(computeDashboardStats, ["dashboard-auction-vouchers-v7"], { tags: ["dashboard"], revalidate: 30 });
+export const getDashboardStats = unstable_cache(computeDashboardStats, ["dashboard-auction-vouchers-v7"], { tags: ["dashboard"], revalidate: 60 });

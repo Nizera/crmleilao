@@ -114,13 +114,18 @@ export async function attachLots<T extends { id: string; lots?: unknown }>(
 
   const storeByShipment = new Map<string, NonNullable<Shipment['storeOrders']>>();
   const logisticsByShipment = new Map<string, NonNullable<Shipment['logisticsPending']>>();
-  for (const piece of chunk(rows.map(row => row.id), 200)) {
-    const { data: issues, error: issuesError } = await admin.from("logistics_pending").select("id,code,title,quantity,shipment_id").in("shipment_id", piece);
-    if (issuesError) throw new Error("Não foi possível carregar as reposições incluídas no envio.");
-    for (const issue of issues ?? []) logisticsByShipment.set(issue.shipment_id, [...(logisticsByShipment.get(issue.shipment_id) ?? []), issue]);
-    const {data, error} = await admin.from('store_orders').select('id,code,shipment_id,items:store_order_items(name,quantity,delivery_kind)').in('shipment_id',piece);
-    if (error) throw new Error('Não foi possível carregar os produtos da loja no envio.');
-    for (const order of data ?? []) storeByShipment.set(order.shipment_id,[...(storeByShipment.get(order.shipment_id) ?? []),order]);
+  const attachChunks = await Promise.all(chunk(rows.map(row => row.id), 200).map(async piece => {
+    const [issuesResult, storeResult] = await Promise.all([
+      admin.from("logistics_pending").select("id,code,title,quantity,shipment_id").in("shipment_id", piece),
+      admin.from('store_orders').select('id,code,shipment_id,items:store_order_items(name,quantity,delivery_kind)').in('shipment_id',piece),
+    ]);
+    if (issuesResult.error) throw new Error("Não foi possível carregar as reposições incluídas no envio.");
+    if (storeResult.error) throw new Error('Não foi possível carregar os produtos da loja no envio.');
+    return { issues: issuesResult.data ?? [], orders: storeResult.data ?? [] };
+  }));
+  for (const { issues, orders } of attachChunks) {
+    for (const issue of issues) logisticsByShipment.set(issue.shipment_id, [...(logisticsByShipment.get(issue.shipment_id) ?? []), issue]);
+    for (const order of orders) storeByShipment.set(order.shipment_id,[...(storeByShipment.get(order.shipment_id) ?? []),order]);
   }
   return rows.map((row) => ({
     ...row,
@@ -301,8 +306,18 @@ export async function listShipmentQueue(params: {
   if (params.periodTo) query = query.lte("shipping_date", params.periodTo);
 
   const allForDay = !!params.periodFrom && params.periodFrom === params.periodTo;
-  const lots = await collectShipmentQueueRows((from, to) => query.range(from, to), allForDay);
+  const lotsPromise = collectShipmentQueueRows((from, to) => query.range(from, to), allForDay);
 
+  const storeDate=nextShippingDate(spToday());
+  const storeQuery=admin.from('store_orders').select('id,customer_id,created_at,items:store_order_items(delivery_kind),customers(id,name,phone_e164)').eq('payment_status','paid').neq('fulfillment_status','fulfilled').is('shipment_id',null).order('created_at').order('id');
+  const storeInPeriod=(!params.periodFrom||storeDate>=params.periodFrom)&&(!params.periodTo||storeDate<=params.periodTo);
+  const storePromise=storeInPeriod?collectShipmentQueueRows((from,to)=>storeQuery.range(from,to),allForDay):Promise.resolve([]);
+  let prizeQuery=admin.from('logistics_pending').select('id,customer_id,shipping_date,source_kind,customers(id,name,phone_e164)').in('source_kind',['raffle','envelope']).is('cancelled_at',null).is('shipment_id',null).order('shipping_date').order('id');
+  // Prêmio atrasado continua na fila da próxima saída, como no relatório.
+  if(params.periodFrom)prizeQuery=prizeQuery.gte('shipping_date',params.periodFrom);
+  if(params.periodTo)prizeQuery=prizeQuery.lte('shipping_date',params.periodTo);
+  const [lots, storeData, prizeRows]=await Promise.all([lotsPromise, storePromise, collectShipmentQueueRows((from,to)=>prizeQuery.range(from,to),allForDay)]);
+  const storeResult={data:storeData};
   const rows = (lots ?? []) as unknown as {
     id: string;
     code: string;
@@ -320,16 +335,7 @@ export async function listShipmentQueue(params: {
     } | null;
   }[];
 
-  const storeDate=nextShippingDate(spToday());
-  const storeQuery=admin.from('store_orders').select('id,customer_id,created_at,items:store_order_items(delivery_kind),customers(id,name,phone_e164)').eq('payment_status','paid').neq('fulfillment_status','fulfilled').is('shipment_id',null).order('created_at').order('id');
-  const storeInPeriod=(!params.periodFrom||storeDate>=params.periodFrom)&&(!params.periodTo||storeDate<=params.periodTo);
-  const storeResult={data:storeInPeriod?await collectShipmentQueueRows((from,to)=>storeQuery.range(from,to),allForDay):[]};
   const storeCustomers=(storeResult.data??[]).filter(o=>o.items.some(i=>i.delivery_kind==='physical')&&(!params.periodFrom||storeDate>=params.periodFrom)&&(!params.periodTo||storeDate<=params.periodTo));
-  let prizeQuery=admin.from('logistics_pending').select('id,customer_id,shipping_date,source_kind,customers(id,name,phone_e164)').in('source_kind',['raffle','envelope']).is('cancelled_at',null).is('shipment_id',null).order('shipping_date').order('id');
-  // Prêmio atrasado continua na fila da próxima saída, como no relatório.
-  if(params.periodFrom)prizeQuery=prizeQuery.gte('shipping_date',params.periodFrom);
-  if(params.periodTo)prizeQuery=prizeQuery.lte('shipping_date',params.periodTo);
-  const prizeRows=await collectShipmentQueueRows((from,to)=>prizeQuery.range(from,to),allForDay);
   const prizeCustomers=allForDay?prizeRows:prizeRows.slice(0,QUEUE_LOTS_CAP);
   const truncated = !allForDay && (rows.length > QUEUE_LOTS_CAP || storeResult.data.length>QUEUE_LOTS_CAP || prizeRows.length>QUEUE_LOTS_CAP);
   if (!allForDay && rows.length > QUEUE_LOTS_CAP) rows.length = QUEUE_LOTS_CAP;
@@ -343,7 +349,7 @@ export async function listShipmentQueue(params: {
   const freightStates = new Map<string, ShipmentFreightStatus>();
   const recipientWarnings = new Map<string, string[]>();
   const scopeDay=params.periodTo??params.periodFrom??storeDate;
-  for (const customerChunk of chunk(customerIds, 100)) {
+  await Promise.all(chunk(customerIds, 100).map(async customerChunk => {
     const [pending, charges, freight, recipients] = await Promise.all([
       admin.from("lots").select("customer_id,arremate_value,charge_id").in("customer_id", customerChunk).eq("status", "pending_payment").eq("shipping_date",scopeDay),
       admin.from("charges").select("id,customer_id,status,expires_at,freight_period,freight_amount").in("customer_id", customerChunk).in("status", ["pending", "in_process"]),
@@ -360,10 +366,10 @@ export async function listShipmentQueue(params: {
     // O prazo local não confirma cancelamento no provedor. Igual à validação de emissão.
     for (const row of charges.data ?? []) if (scopedChargeIds.has(row.id)||(Number(row.freight_amount)>0&&row.freight_period===freightPeriodForDate(scopeDay))) customersWithOpenCharges.add(row.customer_id);
     for (const row of freight.data ?? []) freightStates.set(row.customer_id, row.status as ShipmentFreightStatus);
-  }
+  }));
 
   const envelopeCustomerIds = [...new Set(prizeCustomers.filter(p=>p.source_kind==='envelope').map(p=>p.customer_id))];
-  for (const ids of chunk(envelopeCustomerIds,100)) {
+  await Promise.all(chunk(envelopeCustomerIds,100).map(async ids => {
     const result=await admin.rpc('envelope_shipping_queue_states',{p_customers:ids,p_day:scopeDay});
     if(result.error)throw new Error('Não foi possível conferir o frete dos pacotinhos.');
     for(const row of result.data??[]) {
@@ -372,10 +378,9 @@ export async function listShipmentQueue(params: {
       else if(status==='due')freightStates.set(row.customer_id,'due');
       else if(status==='awaiting'||status==='existing')freightStates.set(row.customer_id,'awaiting');
     }
-  }
+  }));
   const lotIds = rows.map((row) => row.id);
-  const links: { lot_id: string; shipment_id: string }[] = [];
-  for (const lotChunk of chunk(lotIds, 200)) {
+  const linkChunks = await Promise.all(chunk(lotIds, 200).map(async lotChunk => {
     const { data, error: linksError } = await admin
       .from("shipment_lots")
       .select("lot_id, shipment_id")
@@ -383,18 +388,13 @@ export async function listShipmentQueue(params: {
     if (linksError) {
       throw new Error(`Falha ao listar vínculos: ${linksError.message}`);
     }
-    links.push(
-      ...((data ?? []) as unknown as {
-        lot_id: string;
-        shipment_id: string;
-      }[]),
-    );
-  }
+    return (data ?? []) as unknown as { lot_id: string; shipment_id: string }[];
+  }));
+  const links: { lot_id: string; shipment_id: string }[] = linkChunks.flat();
 
   const shipmentIds = [...new Set(links.map((link) => link.shipment_id))];
 
-  const activeRows: Shipment[] = [];
-  for (const idChunk of chunk(shipmentIds, 200)) {
+  const activeChunks = await Promise.all(chunk(shipmentIds, 200).map(async idChunk => {
     const { data: active, error: activeError } = await admin
       .from("shipments")
       .select(SHIPMENT_COLUMNS)
@@ -403,8 +403,9 @@ export async function listShipmentQueue(params: {
     if (activeError) {
       throw new Error(`Falha ao listar envios: ${activeError.message}`);
     }
-    activeRows.push(...((active ?? []) as unknown as Shipment[]));
-  }
+    return (active ?? []) as unknown as Shipment[];
+  }));
+  const activeRows: Shipment[] = activeChunks.flat();
 
   const lotToShipment = new Map<string, Shipment>();
   if (activeRows.length > 0) {
