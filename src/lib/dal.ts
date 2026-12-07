@@ -419,7 +419,7 @@ export async function listCustomersPage(params: {
 }): Promise<CustomerPage> {
   const supabase = await createClient();
   const page = Math.max(1, params.page ?? 1);
-  const pageSize = Math.min(50, Math.max(5, params.pageSize ?? 10));
+  const pageSize = Math.min(200, Math.max(5, params.pageSize ?? 10));
   const from = (page - 1) * pageSize;
 
   const raw = params.q?.trim() ?? "";
@@ -1020,7 +1020,7 @@ export async function listCharges(params: {
 }): Promise<ChargePage> {
   const supabase = await createClient();
   const page = Math.max(1, params.page ?? 1);
-  const pageSize = Math.min(50, Math.max(5, params.pageSize ?? 10));
+  const pageSize = Math.min(200, Math.max(5, params.pageSize ?? 10));
   const from = (page - 1) * pageSize;
 
   let query = supabase
@@ -1286,15 +1286,19 @@ export async function listShipments(params: {
   batchDate?: string;
   page?: number;
   pageSize?: number;
+  /** false: nao repetir count exact (paginas seguintes das etiquetas). */
+  withCount?: boolean;
+  /** false: nao anexar lotes/loja/reposicoes (quem chama anexa uma vez so). */
+  attach?: boolean;
 }): Promise<ShipmentPage> {
   const supabase = await createClient();
   let page = Number.isSafeInteger(params.page) && Number(params.page) > 0 ? Number(params.page) : 1;
-  const pageSize = Math.min(50, Math.max(5, params.pageSize ?? 10));
+  const pageSize = Math.min(200, Math.max(5, params.pageSize ?? 10));
   const from = (page - 1) * pageSize;
 
   let query = supabase
     .from("shipments")
-    .select(SHIPMENT_COLUMNS, { count: "exact" })
+    .select(SHIPMENT_COLUMNS, params.withCount === false ? undefined : { count: "exact" })
     .order("batch_date", { ascending: false })
     .order("created_at", { ascending: false })
     .range(from, from + pageSize - 1);
@@ -1356,9 +1360,9 @@ export async function listShipments(params: {
   if (error) throw new Error(`Falha ao listar envios: ${error.message}`);
 
   const rows = (data ?? []) as unknown as Shipment[];
-  const withLots = await attachLots(rows);
+  const withLots = params.attach === false ? rows : await attachLots(rows);
 
-  return { rows: withLots, total: count ?? 0, page, pageSize, qTruncated };
+  return { rows: withLots, total: count ?? rows.length, page, pageSize, qTruncated };
 }
 
 /**

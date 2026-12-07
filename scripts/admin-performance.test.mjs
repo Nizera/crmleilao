@@ -26,3 +26,19 @@ test('pacotinhos carrega stats/catalogo so na aba que usa e sem select estrela',
 test('envios busca paginas de etiquetas em paralelo', () => {
   assert.match(read('src/app/(admin)/admin/envios/page.tsx'), /labelPages[\s\S]*Promise\.all/);
 });
+
+test('envios limita concorrencia e filtra item fisico da loja no SQL sem corte de data', () => {
+  const source = read('src/lib/shipments-server.ts');
+  assert.match(source, /store_order_items!inner\(delivery_kind\)/);
+  assert.match(source, /eq\('items\.delivery_kind','physical'\)/);
+  assert.doesNotMatch(source, /storeQuery[\s\S]{0,400}gte\('created_at'/);
+  assert.match(source, /mapWithConcurrency\(chunk\(customerIds, 100\), 2/);
+  assert.match(source, /mapWithConcurrency\(chunk\(lotIds, 200\), 4/);
+});
+
+test('etiquetas nao repetem count exact nem attach por pagina', () => {
+  const page = read('src/app/(admin)/admin/envios/page.tsx');
+  assert.match(page, /withCount:false, attach:false/);
+  assert.match(page, /rows: await attachLots\(labelRows\)/);
+  assert.match(read('src/lib/dal.ts'), /params\.withCount === false/);
+});
