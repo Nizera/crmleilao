@@ -8,12 +8,12 @@ test('relatório movimenta lotes, prêmios e reposições atomicamente sem pedir
  create function auth.uid() returns uuid language sql stable as $$select '11111111-1111-4111-8111-111111111111'::uuid$$;
  create function has_staff_write() returns boolean language sql stable as $$select coalesce(current_setting('test.staff',true),'false')='true'$$;
  create type public.stock_move_kind as enum('lot_pick','lot_return','manual_adjust');
- create table lots(id uuid primary key,customer_id uuid,status text,shipping_date date);
+ create table lots(id uuid primary key,customer_id uuid,code text,title text,status text,shipping_date date);
  create table stock_items(id uuid primary key,player_id uuid,color text,qty_on_hand int);
  create table lot_items(lot_id uuid,stock_item_id uuid,player_id uuid,color text,qty int,applied boolean,primary key(lot_id,stock_item_id));
  create table stock_movements(id serial primary key,stock_item_id uuid,delta int,kind public.stock_move_kind,lot_id uuid,created_by uuid);
  create table shipments(id uuid primary key,customer_id uuid,status text,content_snapshot jsonb);
- create table logistics_pending(id uuid primary key,customer_id uuid,source_kind text,shipment_id uuid,cancelled_at timestamptz,cancelled_by uuid,moved_at timestamptz,moved_by uuid,shipping_date date,shipping_declared_value numeric);
+ create table logistics_pending(id uuid primary key,customer_id uuid,code text,title text,reason text,source_kind text,shipment_id uuid,cancelled_at timestamptz,cancelled_by uuid,moved_at timestamptz,moved_by uuid,shipping_date date,shipping_declared_value numeric); create table envelope_orders(id uuid primary key,status text); create table envelope_units(logistics_id uuid,order_id uuid); create function handle_envelope_logistics(p_id uuid,p_action text,p_day date default null) returns void language plpgsql as $$begin if not exists(select 1 from public.envelope_units u join public.envelope_orders o on o.id=u.order_id where u.logistics_id=p_id and o.status='paid') then raise exception 'Confira o pagamento desta figurinha antes de separar.'; end if; update public.logistics_pending set moved_at=coalesce(moved_at,now()),moved_by=auth.uid() where id=p_id; end$$;
  create table raffle_orders(id uuid primary key,status text);create table raffle_awards(logistics_id uuid,order_id uuid);
  grant usage on schema public,auth to authenticated;grant all on all tables in schema public to authenticated;grant usage,select on all sequences in schema public to authenticated;`);
  await db.exec(await sql('0021_lot_movement_workflow.sql'));await db.exec(await sql('0083_lot_movement_stock_type.sql'));await db.exec(await sql('0082_box_linked_logistics.sql'));await db.exec(await sql('0089_batch_report_logistics.sql'));
@@ -37,6 +37,23 @@ test('relatório movimenta lotes, prêmios e reposições atomicamente sem pedir
  assert.ok((await db.query('select moved_at from logistics_pending')).rows.every(row=>row.moved_at));
  assert.equal((await move([],[p,p2,rep])).rows[0].result.moved,0,'não duplica movimento de prêmios');
  await db.exec('reset role');await db.query("update shipments set status='cancelled'");await db.exec('set role authenticated');await assert.rejects(move([b],[p2]),/situação da etiqueta/);assert.equal(await scalar('select moved_at from lots where id=$1',[b]),null);
+
+ await db.exec('reset role');
+ const envPaid=id(),envBlocked=id(),sorteio=id(),lotD=id(),envOrder=id();
+ await db.query("insert into lots(id,customer_id,status)values($1,$2,'paid')",[lotD,c]);
+ await db.query("insert into envelope_orders values($1,'paid')",[envOrder]);
+ await db.query(`insert into logistics_pending(id,customer_id,code,title,reason,source_kind,shipping_declared_value) values
+  ($1,$4,'PEN-PAGA','Kylian Mbappé · Lilás','Pacotinho pago','envelope',59.90),
+  ($2,$4,'PEN-SEM-COMPRA','Figurinha sem compra','Sem vínculo','envelope',59.90),
+  ($3,$4,'PEN-0FAE79230C','Kylian Mbappé — Prata','Sorteio live','envelope',0)`,[envPaid,envBlocked,sorteio,c]);
+ await db.query('insert into envelope_units values($1,$2)',[envPaid,envOrder]);
+ await db.exec(await sql('20261207202000_report_move_eligibility.sql'));
+ assert.equal(await scalar('select source_kind from logistics_pending where id=$1',[sorteio]),'replacement','sorteio sem compra é reclassificado sem cobrança');
+ await db.exec('set role authenticated');
+ assert.deepEqual((await move([b],[envPaid,sorteio])).rows[0].result,{lots:1,logistics:2,moved:3});
+ await assert.rejects(move([lotD],[envBlocked]),/PEN-SEM-COMPRA.*compra paga vinculada.*Nenhum item foi alterado/);
+ assert.equal(await scalar('select moved_at from lots where id=$1',[lotD]),null,'vizinho elegível não é movimentado quando a seleção é recusada');
+ assert.equal(await scalar('select moved_at from logistics_pending where id=$1',[envBlocked]),null);
  await db.exec('reset role;set role anon');await assert.rejects(move([],[p]),/permission denied/);
  }finally{await db.close();}
 });

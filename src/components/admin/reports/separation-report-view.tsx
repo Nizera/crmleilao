@@ -166,8 +166,11 @@ export function SeparationReportView({ initialDate, initialReport }: Props) {
 
   const customers = filterReportCustomers(movementCustomers,search);
   const lotsCount = customers.reduce((sum, c) => sum + c.lots.length, 0);
-  const visibleIds = new Set(customers.flatMap(customer => [...customer.lots.filter(lot => lot.status === "paid" && !lot.movedAt && !lot.dispatched).map(lot => lot.id), ...(customer.logisticsPending ?? []).filter(issue => !issue.moved_at && !issue.dispatched).map(issue => `issue:${issue.id}`)]));
-  const selectedVisibleIds = selectedIds.filter((id) => visibleIds.has(id));
+  const moveIds = new Set(customers.flatMap(customer => [...customer.lots.filter(lot => lot.status === "paid" && !lot.movedAt && !lot.dispatched).map(lot => lot.id), ...(customer.logisticsPending ?? []).filter(issue => !issue.moved_at && !issue.dispatched && !issue.moveBlockedReason).map(issue => `issue:${issue.id}`)]));
+  const selectedMoveIds = selectedIds.filter((id) => moveIds.has(id));
+  const selectedBlockedMoveItems = customers.flatMap(customer => (customer.logisticsPending ?? [])
+    .filter(issue => selectedIds.includes(`issue:${issue.id}`) && !issue.moved_at && !issue.dispatched && issue.moveBlockedReason)
+    .map(issue => ({ ...issue, customer: customer.name ?? "Sem nome" })));
   type PostponableItem = { key: string; kind: string; label: string; customer: string; shipmentCode?: string | null; shipmentStatus?: string | null };
   const postponableItems: PostponableItem[] = customers.flatMap(customer => [
     ...customer.lots.filter(lot => lot.status === "paid" && !lot.dispatched)
@@ -242,7 +245,7 @@ export function SeparationReportView({ initialDate, initialReport }: Props) {
         }
         toast.success(`${result.data.moved} item(ns) movimentado(s) para a caixa do cliente.`);
         setMoveConfirmation(null);
-        if (confirmation.clearSelection) setSelectedIds([]);
+        if (confirmation.clearSelection) setSelectedIds(current => current.filter(id => !ids.includes(id)));
         const refreshed = await getSeparationReportAction(date);
         if (refreshed.ok) setReport(refreshed.data);
         else toast.error(refreshed.error);
@@ -368,10 +371,10 @@ export function SeparationReportView({ initialDate, initialReport }: Props) {
             Resumo geral da data: {report.totals.excludedCustomers} cliente(s) sem itens elegíveis por pagamento ou frete pendente. Reposições gratuitas continuam disponíveis para conferência.
           </p>
         )}
-        {visibleIds.size > 0 && <Button type="button" variant="outline" disabled={isPending} className="mb-1" onClick={() => { setSelectedIds([...visibleIds].slice(0,100)); if (visibleIds.size > 100) toast.info("Selecionados os primeiros 100 itens visíveis. Movimente este grupo antes dos demais."); }}>Selecionar itens visíveis</Button>}
+        {moveIds.size > 0 && <Button type="button" variant="outline" disabled={isPending} className="mb-1" onClick={() => { setSelectedIds([...moveIds].slice(0,100)); if (moveIds.size > 100) toast.info("Selecionados os primeiros 100 itens movimentáveis. Movimente este grupo antes dos demais."); }}>Selecionar itens movimentáveis</Button>}
         {selectedIds.length > 0 && <Button type="button" variant="ghost" disabled={isPending} className="mb-1" onClick={() => setSelectedIds([])}>Limpar seleção</Button>}
-        {Math.max(selectedVisibleIds.length, selectedPostponableIds.length) > 100 && <p role="alert" className="text-xs text-destructive">Selecione no máximo 100 itens por operação.</p>}
-        {(selectedVisibleIds.length > 0 || selectedPostponableIds.length > 0) && (
+        {Math.max(selectedMoveIds.length, selectedPostponableIds.length) > 100 && <p role="alert" className="text-xs text-destructive">Selecione no máximo 100 itens por operação.</p>}
+        {(selectedMoveIds.length > 0 || selectedPostponableIds.length > 0) && (
           <div className="flex w-full flex-col gap-3 rounded-md border bg-muted/30 p-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex flex-col items-start gap-1">
               {selectedPostponableIds.length > 0 && (
@@ -382,12 +385,20 @@ export function SeparationReportView({ initialDate, initialReport }: Props) {
               <span className="text-xs text-muted-foreground">Tira do envio atual e manda para o próximo.</span>
             </div>
             <div className="flex flex-col items-start gap-1 sm:items-end">
-              {selectedVisibleIds.length > 0 && (
-                <Button type="button" onClick={() => openMoveConfirmation({ ids: selectedVisibleIds, clearSelection: true, description: `${selectedVisibleIds.length} item(ns) serão movimentados para a caixa/separação.` })} disabled={isPending || selectedVisibleIds.length > 100}>
-                  <PackageCheck /> Movimentar para caixa ({selectedVisibleIds.length})
+              {selectedMoveIds.length > 0 && (
+                <Button type="button" onClick={() => openMoveConfirmation({ ids: selectedMoveIds, clearSelection: true, description: `${selectedMoveIds.length} item(ns) elegível(is) serão movimentados para a caixa/separação.${selectedBlockedMoveItems.length ? ` ${selectedBlockedMoveItems.length} item(ns) bloqueado(s) não serão movimentados.` : ""}` })} disabled={isPending || selectedMoveIds.length > 100}>
+                  <PackageCheck /> Movimentar para caixa ({selectedMoveIds.length})
                 </Button>
               )}
               <span className="text-xs text-muted-foreground">Mantém no envio atual; pede confirmação.</span>
+              {selectedBlockedMoveItems.length > 0 && (
+                <div role="alert" className="max-w-xl rounded-md border border-amber-500/50 bg-amber-500/10 p-2 text-left text-xs text-amber-950 dark:text-amber-100">
+                  <p className="font-semibold">Não entra na movimentação:</p>
+                  <ul className="mt-1 grid gap-1">
+                    {selectedBlockedMoveItems.map(issue => <li key={issue.id}>{issue.code} · {issue.title} · {issue.customer} — {issue.moveBlockedReason}</li>)}
+                  </ul>
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -475,7 +486,9 @@ export function SeparationReportView({ initialDate, initialReport }: Props) {
                   <p className="mt-1 break-words text-sm">{issue.quantity} × {issue.title}</p>
                   <p className="mt-1 whitespace-pre-wrap break-words text-xs">Motivo: {issue.reason}</p>
                   <p className="mt-1 text-xs">{movementLabel(issue.moved_at, issue.dispatched)}{issue.shipmentCode ? ` · Envio ${issue.shipmentCode}` : ""}</p>
-                  {!issue.moved_at && !issue.dispatched && <Button variant="outline" size="sm" className="mt-2 print:hidden" disabled={isPending} onClick={() => openMoveConfirmation({ ids: [`issue:${issue.id}`], description: "1 item será movimentado para a caixa/separação." })}>Colocar na caixa do cliente</Button>}
+                  {!issue.moved_at && !issue.dispatched && (issue.moveBlockedReason
+                    ? <p role="alert" className="mt-2 rounded-md border border-amber-500/50 bg-amber-500/10 p-2 text-xs text-amber-950 print:hidden dark:text-amber-100">{issue.moveBlockedReason} O item continua selecionável para Adiar envio.</p>
+                    : <Button variant="outline" size="sm" className="mt-2 print:hidden" disabled={isPending} onClick={() => openMoveConfirmation({ ids: [`issue:${issue.id}`], description: "1 item será movimentado para a caixa/separação." })}>Colocar na caixa do cliente</Button>)}
                 </div>)}
                 {customer.lots.map((lot) => (
                   <div

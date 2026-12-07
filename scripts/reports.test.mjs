@@ -7,12 +7,12 @@ import ts from 'typescript';
 const customer = id => ({ id, name: 'Cliente teste', phone_e164: '+5511000000000' });
 const lot = (id, customerId, status = 'paid') => ({ id, code: id, title: 'Figurinha teste', status, arremate_value: 100, charge_id: null, shipping_date: '2026-11-03', created_at: '2026-10-29T12:00:00Z', customers: customer(customerId), customer_id: customerId, moved_at: null });
 
-function reportLoader({ missing = true, queryError, lots = [], issues = [], freightError = false, freight = [], links = [], releases = [], charges = [], releaseError = false, orders = [] } = {}) {
+function reportLoader({ missing = true, queryError, lots = [], issues = [], freightError = false, freight = [], links = [], releases = [], charges = [], releaseError = false, orders = [], envelopeUnits = [], raffleAwards = [] } = {}) {
   const calls = [];
   const db = { from(table) {
     const call = { table, select: '' };
     calls.push(call);
-    let rows = [...({ lots, logistics_pending: issues, charges, lot_items: [], shipment_lots: links, external_prize_freight_releases: releases, store_orders:orders }[table] ?? [])];
+    let rows = [...({ lots, logistics_pending: issues, charges, lot_items: [], shipment_lots: links, external_prize_freight_releases: releases, store_orders:orders, envelope_units:envelopeUnits, raffle_awards:raffleAwards }[table] ?? [])];
     const field = (row, key) => key.split('.').reduce((value, part) => value?.[part], row);
     return {
       select(value) { call.select = value; return this; },
@@ -322,7 +322,7 @@ test('relatório exige confirmação antes de movimentar e separa Adiar de Movim
   const confirmMove = source.slice(confirmStart, confirmEnd);
   const outsideConfirmMove = source.slice(0, confirmStart) + source.slice(confirmEnd);
 
-  assert.match(source, /openMoveConfirmation\(\{ ids: selectedVisibleIds, clearSelection: true/);
+  assert.match(source, /openMoveConfirmation\(\{ ids: selectedMoveIds, clearSelection: true/);
   assert.match(source, /openMoveConfirmation\(\{ ids: \[`issue:\$\{issue\.id\}`\]/);
   assert.match(source, /store: \{\s+orderId: order\.id/);
   assert.match(source, /Confirmar movimentação/);
@@ -340,4 +340,37 @@ test('relatório exige confirmação antes de movimentar e separa Adiar de Movim
   assert.doesNotMatch(outsideConfirmMove, /moveReportItemsToBoxesAction\(/);
   assert.doesNotMatch(outsideConfirmMove, /handleStoreOrderAction\(/);
   assert.doesNotMatch(source, /onClick=\{moveSelected\}/);
+});
+
+test('Cléber: figurinha sem compra paga fica fora da movimentação sem bloquear elegíveis nem o adiamento', async () => {
+  const base = { quantity: 1, reason: 'Teste', shipping_date: '2026-11-03', cancelled_at: null, shipment_id: null, moved_at: null, customers: customer('cleber') };
+  const issues = [
+    { ...base, id: 'mbappe-lilas', code: 'PEN-11A9B4672B', title: 'Kylian Mbappé · Lilás', source_kind: 'envelope', shipping_declared_value: 59.9 },
+    { ...base, id: 'mbappe-prata', code: 'PEN-0FAE79230C', title: 'Kylian Mbappé — Prata', reason: 'Sorteio live', source_kind: 'envelope', shipping_declared_value: 0 },
+    { ...base, id: 'cristiano', code: 'PEN-3BB86E2CD4', title: 'Cristiano Ronaldo · Prata', source_kind: 'envelope', shipping_declared_value: 59.9 },
+    { ...base, id: 'rifa-sem-pagamento', code: 'PEN-RIFA', title: 'Prêmio sem cota paga', source_kind: 'raffle', shipping_declared_value: 0 },
+    { ...base, id: 'reposicao', code: 'PEN-REPOSICAO', title: 'Reposição sem cobrança', source_kind: 'replacement', shipping_declared_value: 0 },
+  ];
+  const report = await reportLoader({
+    missing: false,
+    lots: [lot('lote-pago', 'cleber')],
+    issues,
+    freight: [{ customer_id: 'cleber', status: 'paid' }],
+    envelopeUnits: [
+      { logistics_id: 'mbappe-lilas', order: { status: 'paid' } },
+      { logistics_id: 'cristiano', order: { status: 'paid' } },
+    ],
+  }).load();
+  const byId = new Map(report.customers[0].logisticsPending.map(issue => [issue.id, issue]));
+  assert.equal(byId.get('mbappe-lilas').moveBlockedReason, null);
+  assert.match(byId.get('mbappe-prata').moveBlockedReason, /compra paga vinculada/);
+  assert.equal(byId.get('cristiano').moveBlockedReason, null);
+  assert.match(byId.get('rifa-sem-pagamento').moveBlockedReason, /cota paga vinculada/);
+  assert.equal(byId.get('reposicao').moveBlockedReason, null);
+
+  const source = readFileSync('src/components/admin/reports/separation-report-view.tsx', 'utf8');
+  assert.match(source, /!issue\.moveBlockedReason/);
+  assert.match(source, /Não entra na movimentação/);
+  assert.match(source, /continua selecionável para Adiar envio/);
+  assert.match(source, /selectedBlockedMoveItems\.length.*não serão movimentados/s);
 });
