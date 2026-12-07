@@ -16,7 +16,7 @@ import { rethrowIfRedirect, type ActionResult } from "@/lib/result";
 import { parseLotItems } from "@/lib/stock";
 import {
   lotSchema,
-  nextShippingDate,
+  shippingDateForReceivedDate,
   LOT_STATUSES,
   type Lot,
   type LotStatus,
@@ -221,7 +221,7 @@ export async function saveLot(
       auction_date: values.auction_date,
       shipping_date:
         values.shipping_date ||
-        nextShippingDate(values.auction_date, settings.shipping_weekday),
+        shippingDateForReceivedDate(values.auction_date, settings.shipping_weekday),
     };
 
     let lotId: string;
