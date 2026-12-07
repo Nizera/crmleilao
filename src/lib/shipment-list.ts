@@ -8,7 +8,7 @@ export function unifiedShipmentRows(queue: ShipmentQueueRow[], shipments: Shipme
   const result: ShipmentQueueRow[] = [...byId.values()].map(s => {
     const source = queue.find(r => r.pendingShipment?.id === s.id);
     const sourceLots = source?.lots.filter(l => s.lots?.some(ref => ref.id === l.id)) ?? [];
-    return source ? { ...source, lots: sourceLots, paidTotal: sourceLots.filter(l=>l.status!=="pending_payment").reduce((n,l)=>n+l.arremate_value,0), unpaidTotal: sourceLots.filter(l=>l.status==="pending_payment").reduce((n,l)=>n+l.arremate_value,0), pendingShipment: s } : {
+    return source ? { ...source, lots: sourceLots, storeOrderCount: 0, raffleAwardCount: 0, envelopeItemCount: 0, paidTotal: sourceLots.filter(l=>l.status!=="pending_payment").reduce((n,l)=>n+l.arremate_value,0), unpaidTotal: sourceLots.filter(l=>l.status==="pending_payment").reduce((n,l)=>n+l.arremate_value,0), pendingShipment: s } : {
       customerId: s.customer_id, name: s.customer?.name ?? s.address?.name ?? null,
       phone_e164: s.customer?.phone_e164 ?? "", lots: (s.lots ?? []).map(l => ({...l, arremate_value: 0, status: s.status === "delivered" ? "delivered" : "shipped", shipping_date: s.batch_date, auction_date: l.auction_date ?? ""})),
       paidTotal: 0, unpaidTotal: 0, shippingDate: s.batch_date, pendingShipment: s,
@@ -18,8 +18,7 @@ export function unifiedShipmentRows(queue: ShipmentQueueRow[], shipments: Shipme
   });
   for (const row of queue) {
     const lots = row.lots.filter(l => !linkedLots.has(l.id));
-    if (row.pendingShipment && !lots.length && !(row.storeOrderCount || row.raffleAwardCount)) continue;
-    if (row.lots.length && !lots.length) continue;
+    if (!lots.length && !(row.storeOrderCount || row.raffleAwardCount || row.envelopeItemCount)) continue;
     result.push({...row, lots, paidTotal: lots.filter(l=>l.status!=="pending_payment").reduce((n,l)=>n+l.arremate_value,0), unpaidTotal: lots.filter(l=>l.status==="pending_payment").reduce((n,l)=>n+l.arremate_value,0), pendingShipment: null});
   }
   return result;

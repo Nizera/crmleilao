@@ -1,14 +1,14 @@
 "use client";
 
 import {filterReportCustomers} from "@/lib/report-search";
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition, type FormEvent } from "react";
 import {filterReportMovement, type ReportMovementFilter} from "@/lib/report-movement";
 import { toast } from "sonner";
 import { Eye, LoaderCircle } from "lucide-react";
 import { getLotDetailAction } from "@/app/actions/lots";
 import { ImageLightbox } from "@/components/client/image-lightbox";
 
-import { getSeparationReportAction, moveReportItemsToBoxesAction } from "@/app/actions/reports";
+import { getSeparationReportAction, moveReportItemsToBoxesAction, postponeReportItemsAction } from "@/app/actions/reports";
 import { handleStoreOrderAction } from "@/app/actions/store";
 import { handleEnvelopeLogisticsAction } from "@/app/actions/envelopes";
 import { boxRaffleAward } from "@/app/actions/raffles";
@@ -89,6 +89,10 @@ export function SeparationReportView({ initialDate, initialReport }: Props) {
   const [search,setSearch] = useState("");
   const [movementFilter, setMovementFilter] = useState<ReportMovementFilter>(UNMOVED);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [postponeOpen, setPostponeOpen] = useState(false);
+  const [postponeReason, setPostponeReason] = useState("");
+  const [postponeResponsible, setPostponeResponsible] = useState("");
+  const [postponeError, setPostponeError] = useState<string | null>(null);
   const [gallery, setGallery] = useState<{ src: string; alt: string }[]>([]);
   const [imageIndex, setImageIndex] = useState<number | null>(null);
   const [loadingImages, setLoadingImages] = useState<string | null>(null);
@@ -154,6 +158,19 @@ export function SeparationReportView({ initialDate, initialReport }: Props) {
   const lotsCount = customers.reduce((sum, c) => sum + c.lots.length, 0);
   const visibleIds = new Set(customers.flatMap(customer => [...customer.lots.filter(lot => lot.status === "paid" && !lot.movedAt && !lot.dispatched).map(lot => lot.id), ...(customer.logisticsPending ?? []).filter(issue => !issue.moved_at && !issue.dispatched).map(issue => `issue:${issue.id}`)]));
   const selectedVisibleIds = selectedIds.filter((id) => visibleIds.has(id));
+  type PostponableItem = { key: string; kind: string; label: string; customer: string; shipmentCode?: string | null; shipmentStatus?: string | null };
+  const postponableItems: PostponableItem[] = customers.flatMap(customer => [
+    ...customer.lots.filter(lot => lot.status === "paid" && !lot.dispatched)
+      .map(lot => ({ key: lot.id, kind: "Lote", label: `${lot.code} · ${lot.title}`, customer: customer.name ?? "Sem nome", shipmentCode: lot.shipmentCode, shipmentStatus: lot.shipmentStatus })),
+    ...(customer.logisticsPending ?? []).filter(issue => !issue.dispatched)
+      .map(issue => ({ key: `issue:${issue.id}`, kind: issue.source_kind === "raffle" ? "Prêmio de rifa" : issue.source_kind === "envelope" ? "Pacotinho" : "Pendência logística", label: `${issue.code} · ${issue.quantity} × ${issue.title}`, customer: customer.name ?? "Sem nome", shipmentCode: issue.shipmentCode, shipmentStatus: issue.shipmentStatus })),
+    ...(customer.storeOrders ?? []).filter(order => !order.dispatched && order.fulfillment_status !== "fulfilled")
+      .map(order => ({ key: `store:${order.id}`, kind: "Loja", label: `${order.code} · ${order.items.filter(item => item.delivery_kind === "physical").map(item => `${item.quantity}× ${item.name}`).join(", ")}`, customer: customer.name ?? "Sem nome", shipmentCode: order.shipmentCode, shipmentStatus: order.shipmentStatus })),
+  ]);
+  const postponableIds = new Set(postponableItems.map(item => item.key));
+  const selectedPostponableIds = selectedIds.filter(id => postponableIds.has(id));
+  const selectedPostponableItems = postponableItems.filter(item => selectedPostponableIds.includes(item.key));
+  const linkedSelectedItems = selectedPostponableItems.filter(item => item.shipmentStatus === "pending" || item.shipmentStatus === "released");
 
   const changeDate = (value: string) => {
     if (!value) return;
@@ -192,6 +209,35 @@ export function SeparationReportView({ initialDate, initialReport }: Props) {
         return;
       }
       toast.success(`${result.data.moved} item(ns) movimentado(s) para a caixa do cliente.`);
+      setSelectedIds([]);
+      const refreshed = await getSeparationReportAction(date);
+      if (refreshed.ok) setReport(refreshed.data);
+      else toast.error(refreshed.error);
+    });
+  };
+
+  const submitPostpone = (event: FormEvent) => {
+    event.preventDefault();
+    const reason = postponeReason.trim();
+    const responsible = postponeResponsible.trim();
+    if (reason.length < 3) { setPostponeError("Informe o motivo do adiamento."); return; }
+    if (responsible.length < 2) { setPostponeError("Informe o nome do responsável."); return; }
+    const ids = [...selectedPostponableIds];
+    if (!ids.length || ids.length > 100) { setPostponeError("Selecione de 1 a 100 itens para adiar."); return; }
+    setPostponeError(null);
+    startTransition(async () => {
+      const result = await postponeReportItemsAction({
+        lotIds: ids.filter(id => !id.startsWith("issue:") && !id.startsWith("store:")),
+        issueIds: ids.filter(id => id.startsWith("issue:")).map(id => id.slice(6)),
+        storeIds: ids.filter(id => id.startsWith("store:")).map(id => id.slice(6)),
+        reason,
+        responsible,
+      });
+      if (!result.ok) { setPostponeError(result.error); return; }
+      toast.success(`${result.data.postponed} item(ns) adiado(s) para o próximo envio${result.data.linked ? `; ${result.data.linked} desvinculado(s) da etiqueta atual` : ""}.`);
+      setPostponeOpen(false);
+      setPostponeReason("");
+      setPostponeResponsible("");
       setSelectedIds([]);
       const refreshed = await getSeparationReportAction(date);
       if (refreshed.ok) setReport(refreshed.data);
@@ -287,11 +333,16 @@ export function SeparationReportView({ initialDate, initialReport }: Props) {
           </p>
         )}
         {visibleIds.size > 0 && <Button type="button" variant="outline" disabled={isPending} className="mb-1" onClick={() => { setSelectedIds([...visibleIds].slice(0,100)); if (visibleIds.size > 100) toast.info("Selecionados os primeiros 100 itens visíveis. Movimente este grupo antes dos demais."); }}>Selecionar itens visíveis</Button>}
-        {selectedVisibleIds.length > 0 && <Button type="button" variant="ghost" disabled={isPending} className="mb-1" onClick={() => setSelectedIds([])}>Limpar seleção</Button>}
-        {selectedVisibleIds.length > 100 && <p role="alert" className="text-xs text-destructive">Selecione no máximo 100 itens por movimentação.</p>}
+        {selectedIds.length > 0 && <Button type="button" variant="ghost" disabled={isPending} className="mb-1" onClick={() => setSelectedIds([])}>Limpar seleção</Button>}
+        {Math.max(selectedVisibleIds.length, selectedPostponableIds.length) > 100 && <p role="alert" className="text-xs text-destructive">Selecione no máximo 100 itens por operação.</p>}
         {selectedVisibleIds.length > 0 && (
           <Button type="button" onClick={moveSelected} disabled={isPending || selectedVisibleIds.length > 100} className="mb-1">
             Movimentar {selectedVisibleIds.length} item(ns)
+          </Button>
+        )}
+        {selectedPostponableIds.length > 0 && (
+          <Button type="button" variant="outline" onClick={() => { setPostponeError(null); setPostponeOpen(true); }} disabled={isPending || selectedPostponableIds.length > 100} className="mb-1">
+            Adiar envio ({selectedPostponableIds.length})
           </Button>
         )}
 
@@ -352,7 +403,7 @@ export function SeparationReportView({ initialDate, initialReport }: Props) {
 
                 {customer.hasPendingPayment && <p className="mb-3 rounded-md border border-amber-500/40 bg-amber-50 p-3 text-xs font-medium text-amber-950 dark:bg-amber-950/20 dark:text-amber-200 print:bg-transparent print:text-black">Cliente com pagamentos pendentes para este envio. Os lotes pagos continuam visíveis para separação; os pendentes não estão nesta lista. Confira antes de enviar.</p>}
                 {customer.storeOrders.map(order => <div key={order.id} className="mb-3 rounded-md border border-ouro/40 p-3 break-inside-avoid">
-                  <p className="text-sm font-semibold">Loja · {order.code} {"· " + movementLabel(order.boxed_at, order.dispatched)}</p>
+                  <p className="flex items-center gap-2 text-sm font-semibold">{!order.dispatched && order.fulfillment_status !== "fulfilled" && <input type="checkbox" aria-label={`Selecionar pedido da loja ${order.code} para adiar envio`} checked={selectedIds.includes(`store:${order.id}`)} disabled={isPending} onChange={event => setSelectedIds(current => event.target.checked ? [...new Set([...current, `store:${order.id}`])] : current.filter(id => id !== `store:${order.id}`))} className="size-4 shrink-0 print:hidden" />}Loja · {order.code} {"· " + movementLabel(order.boxed_at, order.dispatched)}{order.shipmentCode ? ` · Envio ${order.shipmentCode}` : ""}</p>
                   {date === ALL && <p className="mt-1 text-xs text-muted-foreground">{shippingLabel(order.shippingDate)}</p>}
                   <ul className="mt-2 grid gap-1 text-xs">{order.items.filter(item=>item.delivery_kind==='physical').map((item,index)=><li key={index}>{item.quantity}× {item.name}</li>)}</ul>
                   {order.shipping_declared_value ? (
@@ -370,7 +421,7 @@ export function SeparationReportView({ initialDate, initialReport }: Props) {
                   })}>{order.fulfillment_status==='awaiting'?'Iniciar separação':'Colocar na caixa do cliente'}</Button>}
                 </div>)}
                 {customer.logisticsPending.map(issue => <div key={issue.id} className="mb-3 rounded-md border border-amber-500/40 p-3 break-inside-avoid">
-                  <p className="flex items-center gap-2 text-sm font-semibold">{!issue.moved_at && !issue.dispatched && <input type="checkbox" aria-label={`Selecionar ${issue.source_kind === "raffle" ? "prêmio" : "pendência"} ${issue.code} para movimentação`} checked={selectedIds.includes(`issue:${issue.id}`)} disabled={isPending} onChange={event => setSelectedIds(current => event.target.checked ? [...new Set([...current, `issue:${issue.id}`])] : current.filter(id => id !== `issue:${issue.id}`))} className="size-4 shrink-0 print:hidden" />}{issue.source_kind === "raffle" ? "Prêmio de rifa" : "Pendência logística — sem cobrança"} · {issue.code}</p>
+                  <p className="flex items-center gap-2 text-sm font-semibold">{!issue.dispatched && <input type="checkbox" aria-label={`Selecionar ${issue.source_kind === "raffle" ? "prêmio" : issue.source_kind === "envelope" ? "pacotinho" : "pendência"} ${issue.code} para movimentação ou adiamento`} checked={selectedIds.includes(`issue:${issue.id}`)} disabled={isPending} onChange={event => setSelectedIds(current => event.target.checked ? [...new Set([...current, `issue:${issue.id}`])] : current.filter(id => id !== `issue:${issue.id}`))} className="size-4 shrink-0 print:hidden" />}{issue.source_kind === "raffle" ? "Prêmio de rifa" : issue.source_kind === "envelope" ? "Pacotinho" : "Pendência logística — sem cobrança"} · {issue.code}</p>
                   {date === ALL && <p className="mt-1 text-xs text-muted-foreground">{shippingLabel(issue.shippingDate)}</p>}
                   <p className="mt-1 break-words text-sm">{issue.quantity} × {issue.title}</p>
                   <p className="mt-1 whitespace-pre-wrap break-words text-xs">Motivo: {issue.reason}</p>
@@ -389,10 +440,11 @@ export function SeparationReportView({ initialDate, initialReport }: Props) {
                   >
                     <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 bg-muted/40 px-3 py-1.5 print:bg-transparent">
                       <p className="flex min-w-0 flex-1 items-center gap-2 break-words text-sm">
-                        {lot.movedAt || lot.dispatched ? (
+                        {lot.status === "paid" && !lot.dispatched && (
+                          <input type="checkbox" aria-label={`Selecionar lote ${lot.code} para movimentação ou adiamento`} checked={selectedIds.includes(lot.id)} disabled={isPending} onChange={(event) => setSelectedIds((current) => event.target.checked ? [...new Set([...current, lot.id])] : current.filter((id) => id !== lot.id))} className="size-4 shrink-0 print:hidden" />
+                        )}
+                        {(lot.movedAt || lot.dispatched) && (
                           <span className="rounded border px-1.5 py-0.5 text-[10px] ">{lot.movedAt ? "Movimentado" : "Já enviado"}</span>
-                        ) : (
-                          <input type="checkbox" aria-label={`Selecionar lote ${lot.code} para movimentação`} checked={selectedIds.includes(lot.id)} disabled={isPending || lot.status !== "paid"} onChange={(event) => setSelectedIds((current) => event.target.checked ? [...current, lot.id] : current.filter((id) => id !== lot.id))} className="size-4 shrink-0 print:hidden" />
                         )}
                         <span className="hidden size-3.5 shrink-0 border border-black print:block" />
                         <span className="font-mono font-semibold">
@@ -411,7 +463,7 @@ export function SeparationReportView({ initialDate, initialReport }: Props) {
                       </div>
                     </div>
                     {date === ALL && <p className="px-3 py-1 text-xs text-muted-foreground">{shippingLabel(lot.shippingDate)}</p>}
-                    <p className="px-3 py-1 text-xs font-medium">{movementLabel(lot.movedAt, lot.dispatched)}</p>
+                    <p className="px-3 py-1 text-xs font-medium">{movementLabel(lot.movedAt, lot.dispatched)}{lot.shipmentCode ? ` · Envio ${lot.shipmentCode}` : ""}</p>
                     {lot.createdAt && <p className="border-t px-3 py-1.5 text-[11px] leading-relaxed text-muted-foreground print:text-black">{lotRegistrationLabel(lot.createdAt)}</p>}
                     {(lot.movedItems.length > 0 || lot.description?.trim() || lot.notes?.trim()) && (
                       <div className="grid gap-1 px-3 py-2 text-xs print:text-black">
@@ -444,6 +496,48 @@ export function SeparationReportView({ initialDate, initialReport }: Props) {
           })
         )}
       </div>
+      {postponeOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 print:hidden" role="dialog" aria-modal="true" aria-label="Adiar envio dos itens selecionados">
+          <form onSubmit={submitPostpone} className="grid max-h-[90vh] w-full max-w-lg gap-4 overflow-y-auto rounded-lg border bg-background p-5 shadow-lg">
+            <div>
+              <h3 className="text-lg font-semibold">Adiar envio</h3>
+              <p className="text-sm text-muted-foreground">
+                {selectedPostponableItems.length} item(ns) selecionado(s), inclusive de clientes diferentes, irão para o próximo envio e deixarão de aparecer no envio atual do cliente.
+              </p>
+            </div>
+            {linkedSelectedItems.length > 0 ? (
+              <div className="rounded-md border border-amber-500/40 bg-amber-500/5 p-3 text-sm">
+                <p className="font-semibold">Itens com envio/etiqueta vinculado</p>
+                <p className="mt-1 text-muted-foreground">Estes itens serão desvinculados do envio atual e movidos para o próximo envio. A etiqueta não será cancelada.</p>
+                <ul className="mt-2 grid gap-1">
+                  {linkedSelectedItems.map(item => (
+                    <li key={item.key} className="break-words">
+                      {item.kind} · {item.label} · {item.customer} · Envio {item.shipmentCode ?? "vinculado"}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : (
+              <p className="rounded-md border p-3 text-sm text-muted-foreground">Nenhum item selecionado está vinculado a uma etiqueta.</p>
+            )}
+            <Field>
+              <FieldLabel htmlFor="postpone-reason">Motivo</FieldLabel>
+              <textarea id="postpone-reason" required minLength={3} maxLength={500} value={postponeReason} disabled={isPending} onChange={event => setPostponeReason(event.target.value)} placeholder="Ex.: item não encontrado na embalagem" className="min-h-20 w-full rounded-md border bg-background px-3 py-2 text-sm" />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="postpone-responsible">Nome do responsável</FieldLabel>
+              <Input id="postpone-responsible" required minLength={2} maxLength={120} value={postponeResponsible} disabled={isPending} onChange={event => setPostponeResponsible(event.target.value)} placeholder="Quem autorizou/conferiu o adiamento" />
+            </Field>
+            {postponeError && <p role="alert" className="text-sm text-destructive">{postponeError}</p>}
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button type="button" variant="outline" disabled={isPending} onClick={() => setPostponeOpen(false)}>Voltar</Button>
+              <Button type="submit" disabled={isPending || postponeReason.trim().length < 3 || postponeResponsible.trim().length < 2}>
+                {isPending ? "Adiando…" : "Confirmar adiamento"}
+              </Button>
+            </div>
+          </form>
+        </div>
+      )}
       <div className="print:hidden"><ImageLightbox images={gallery} index={imageIndex} onOpenChange={setImageIndex} /></div>
     </div>
   );

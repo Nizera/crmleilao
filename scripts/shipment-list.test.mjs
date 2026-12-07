@@ -23,3 +23,18 @@ test('Anderson: quatro lotes da etiqueta cancelada não são os cinco lotes post
  const unissued=rows.find(r=>!r.pendingShipment);assert.equal(unissued.lots.length,4);assert.equal(unissued.paidTotal,160);
  assert.equal(unissued.lots.some(l=>posted.lots.some(p=>p.id===l.id)),false);
 });
+
+test('Bruno: pacotinho do próximo envio não gera linha não emitida duplicada',()=>{
+ const shipment={id:'s-bruno',customer_id:'bruno',batch_date:'2026-12-08',status:'released',price:20,lots:[]};
+ // Fila de 08/12 sem itens livres (pacotinho está em 15/12): só a etiqueta.
+ const rows=api.unifiedShipmentRows([], [shipment]);
+ assert.equal(rows.length,1);assert.equal(rows[0].pendingShipment.id,'s-bruno');
+ // Com figurinha livre da mesma data, a linha restante aparece uma vez e o
+ // contador não duplica na linha da etiqueta.
+ const lot={id:'l1',code:'L1',title:'Lote',status:'paid',arremate_value:10};
+ const queue=[{customerId:'bruno',name:'Bruno',phone_e164:'',lots:[lot],paidTotal:10,unpaidTotal:0,pendingShipment:shipment,freightStatus:'paid',hasActiveCharge:false,envelopeItemCount:1}];
+ const withRemaining=api.unifiedShipmentRows(queue,[{...shipment,lots:[{id:'l1',code:'L1',title:'Lote'}]}]);
+ assert.equal(withRemaining.length,2);
+ assert.equal(withRemaining.find(r=>r.pendingShipment).envelopeItemCount,0);
+ assert.equal(withRemaining.find(r=>!r.pendingShipment).envelopeItemCount,1);
+});

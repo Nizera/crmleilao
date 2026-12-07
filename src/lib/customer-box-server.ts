@@ -56,7 +56,7 @@ export async function getCustomerBox() {
       .eq("customer_id", customer.id).is("cancelled_at", null)
       .order("id").range(from, to)),
     readPages((from, to) => db.from("store_orders")
-      .select("id,code,created_at,boxed_at,shipment_id,fulfillment_status,items:store_order_items(id,name,quantity,delivery_kind)")
+      .select("id,code,created_at,boxed_at,shipment_id,shipping_date,fulfillment_status,items:store_order_items(id,name,quantity,delivery_kind)")
       .eq("customer_id", customer.id).eq("payment_status", "paid")
       .order("id").range(from, to)),
     readPages((from, to) => db.from("shipments")
@@ -90,7 +90,7 @@ export async function getCustomerBox() {
     if (!shipmentId && order.fulfillment_status === "fulfilled") continue;
     for (const item of order.items.filter(item => item.delivery_kind === "physical")) {
       items.push({ id: item.id, code: order.code, title: item.name, quantity: item.quantity,
-        kind: "Loja", date: null, separated: Boolean(order.boxed_at),
+        kind: "Loja", date: order.shipping_date ?? null, separated: Boolean(order.boxed_at),
         href: "/painel/loja?tab=orders", shipmentId });
     }
   }
