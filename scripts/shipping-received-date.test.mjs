@@ -37,7 +37,7 @@ test('TS: item de segunda vai ao envio seguinte; lote corrente segue terça', ()
   assert.equal(shippingDateForReceivedDate('2026-12-07', 3), '2026-12-09');
 });
 
-test('SQL: elegibilidade segunda/domingo/terça e reparo preservando emitido/cancelado/manual/explícito', async () => {
+test('SQL: elegibilidade segunda/domingo/terça e reparo preservando emitido/cancelado/explícito', async () => {
   const db = new PGlite();
   const id = () => crypto.randomUUID();
   const scalar = async (q, args = []) => Object.values((await db.query(q, args)).rows[0])[0];
@@ -95,7 +95,7 @@ test('SQL: elegibilidade segunda/domingo/terça e reparo preservando emitido/can
       { kind: 'raffle' },                                    // -> 15/12
       { kind: 'envelope', shipment: true },                  // emitido: fica
       { kind: 'envelope', cancelled: true },                 // cancelado: fica
-      { kind: 'envelope', moved: true },                     // movido/separado: fica
+      { kind: 'envelope', moved: true },                     // movido/separado: vai ao seguinte
       { kind: 'raffle', explicit: true },                    // data explícita: fica
       { kind: 'envelope', created: '2026-12-06T15:00:00-03:00' }, // domingo: fica
     ];
@@ -115,15 +115,16 @@ test('SQL: elegibilidade segunda/domingo/terça e reparo preservando emitido/can
         );
       }
     }
-    // Lotes de segunda: livre -> 15/12; vinculado a envio ativo -> fica;
+    // Lotes de segunda: livre/movido -> 15/12; vinculado a envio ativo -> fica;
     // vinculado só a envio cancelado -> 15/12.
-    const lotFree = id(), lotShipped = id(), lotCancelledShipment = id();
+    const lotFree = id(), lotShipped = id(), lotCancelledShipment = id(), lotMoved = id();
     const shipmentActive = id(), shipmentCancelled = id();
     await db.query("insert into shipments values($1,'pending'),($2,'cancelled')", [shipmentActive, shipmentCancelled]);
     await db.query(
-      `insert into lots(id,auction_date,shipping_date) values
-       ($1,'2026-12-07','2026-12-08'),($2,'2026-12-07','2026-12-08'),($3,'2026-12-07','2026-12-08')`,
-      [lotFree, lotShipped, lotCancelledShipment],
+      `insert into lots(id,auction_date,shipping_date,moved_at) values
+       ($1,'2026-12-07','2026-12-08',null),($2,'2026-12-07','2026-12-08',null),
+       ($3,'2026-12-07','2026-12-08',null),($4,'2026-12-07','2026-12-08',$5)`,
+      [lotFree, lotShipped, lotCancelledShipment, lotMoved, monday],
     );
     await db.query('insert into shipment_lots values($1,$2),($3,$4)',
       [lotShipped, shipmentActive, lotCancelledShipment, shipmentCancelled]);
@@ -131,6 +132,9 @@ test('SQL: elegibilidade segunda/domingo/terça e reparo preservando emitido/can
     const migration = fs.readFileSync(
       'supabase/migrations/20261207194000_monday_items_next_shipment.sql', 'utf8');
     await db.exec(migration);
+    const movedRepair = fs.readFileSync(
+      'supabase/migrations/20261207195000_monday_moved_items_next_shipment.sql', 'utf8');
+    await db.exec(movedRepair);
 
     assert.equal(await scalar("select public.next_shipping_date('2026-12-07')::text"), '2026-12-08',
       'lote corrente na segunda segue terça');
@@ -139,7 +143,7 @@ test('SQL: elegibilidade segunda/domingo/terça e reparo preservando emitido/can
     assert.equal(await scalar("select public.shipping_date_for_received_date('2026-12-08')::text"), '2026-12-15');
 
     const expected = ['2026-12-15', '2026-12-15', '2026-12-08', '2026-12-08',
-      '2026-12-08', '2026-12-08', '2026-12-08'];
+      '2026-12-15', '2026-12-08', '2026-12-08'];
     for (let i = 0; i < ids.length; i++) {
       assert.equal(
         await scalar('select shipping_date::text from logistics_pending where id=$1', [ids[i]]),
@@ -148,6 +152,7 @@ test('SQL: elegibilidade segunda/domingo/terça e reparo preservando emitido/can
     assert.equal(await scalar('select shipping_date::text from lots where id=$1', [lotFree]), '2026-12-15');
     assert.equal(await scalar('select shipping_date::text from lots where id=$1', [lotShipped]), '2026-12-08');
     assert.equal(await scalar('select shipping_date::text from lots where id=$1', [lotCancelledShipment]), '2026-12-15');
+    assert.equal(await scalar('select shipping_date::text from lots where id=$1', [lotMoved]), '2026-12-15');
 
     // Gatilho de lote novo sem data: leilão de segunda -> envio seguinte;
     // data manual informada é preservada.
