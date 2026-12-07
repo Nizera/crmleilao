@@ -81,6 +81,27 @@ export function nextShippingDate(isoDate: string, weekday = 2): string {
   return date.toISOString().slice(0, 10);
 }
 
+/**
+ * Data de envio de um item recebido/ganho em `isoDate`.
+ * Na véspera do dia de envio (segunda, para envio na terça) o item não entra
+ * no lote do dia seguinte: fica para o envio da semana seguinte. Nos demais
+ * dias, segue a próxima data de envio. Não confundir com nextShippingDate,
+ * que aponta o lote de envio corrente (na segunda, a terça de amanhã).
+ */
+export function shippingDateForReceivedDate(isoDate: string, weekday = 2): string {
+  const next = nextShippingDate(isoDate, weekday);
+  const [y, m, d] = isoDate.split("-").map(Number);
+  const [ny, nm, nd] = next.split("-").map(Number);
+  if (!y || !m || !d || !ny || !nm || !nd) return next;
+  const deltaDays = Math.round(
+    (Date.UTC(ny, nm - 1, nd) - Date.UTC(y, m - 1, d)) / 86_400_000,
+  );
+  if (deltaDays !== 1) return next;
+  const date = new Date(Date.UTC(ny, nm - 1, nd));
+  date.setUTCDate(date.getUTCDate() + 7);
+  return date.toISOString().slice(0, 10);
+}
+
 export function todayISO(): string {
   return spToday();
 }

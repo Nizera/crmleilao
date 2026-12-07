@@ -51,7 +51,7 @@ import {
   lotFormSchema,
   LOT_STATUSES,
   LOT_STATUS_LABELS,
-  nextShippingDate,
+  shippingDateForReceivedDate,
   todayISO,
   waMessageLink,
   type Lot,
@@ -164,7 +164,7 @@ function LotForm({
       auction_date: lot?.auction_date ?? todayISO(),
       shipping_date:
         lot?.shipping_date ??
-        nextShippingDate(lot?.auction_date ?? todayISO(), shippingWeekday),
+        shippingDateForReceivedDate(lot?.auction_date ?? todayISO(), shippingWeekday),
       status: lot?.status ?? "pending_payment",
       notes: lot?.notes ?? "",
     },
@@ -508,7 +508,7 @@ function LotForm({
 
                   form.setValue(
                     "shipping_date",
-                    nextShippingDate(next, shippingWeekday),
+                    shippingDateForReceivedDate(next, shippingWeekday),
                     {
                       shouldValidate: true,
                     },

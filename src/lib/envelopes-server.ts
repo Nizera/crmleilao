@@ -2,7 +2,7 @@ import "server-only";
 import { requireEnvelopeAccess } from "@/lib/envelope-access-server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createPixOrder, getOrder, qrFrom, targetChargeStatus, type MpOrder } from "@/lib/mercadopago";
-import { nextShippingDate } from "@/lib/lots";
+import { nextShippingDate, shippingDateForReceivedDate } from "@/lib/lots";
 import { spToday } from "@/lib/dates";
 import type { EnvelopeOrder, EnvelopePanelState, EnvelopeUnit } from "@/lib/envelopes";
 
@@ -62,12 +62,22 @@ export async function syncEnvelopeOrder(order: EnvelopeOrder, signal?: AbortSign
 export async function loadEnvelopePanel(customerId: string): Promise<EnvelopePanelState> {
   const access = await requireEnvelopeAccess(customerId);
   const db = createAdminClient();
-  const [settings, catalog, freight] = await Promise.all([
+  const [settings, catalog, earliestOpen] = await Promise.all([
     db.from("envelope_settings").select("enabled").eq("id", true).single(),
     db.from("envelope_catalog").select("*").eq("active", true).order("price_cents", { ascending: false }),
-    db.rpc("envelope_freight_quote", { p_customer: customerId, p_day: nextShippingDate(spToday()) }),
+    db.from("logistics_pending").select("shipping_date").eq("customer_id", customerId)
+      .eq("source_kind", "envelope").is("shipment_id", null).is("cancelled_at", null)
+      .order("shipping_date", { ascending: true }).limit(1).maybeSingle(),
   ]);
-  if (settings.error || catalog.error || freight.error) throw new Error("Não foi possível carregar os pacotinhos. Confira a instalação do módulo.");
+  if (settings.error || catalog.error || earliestOpen.error) throw new Error("Não foi possível carregar os pacotinhos. Confira a instalação do módulo.");
+  // Frete mira o envio do item em aberto mais antigo: pacotinho aberto na
+  // segunda (envio da semana seguinte) não é cobrado para o lote de terça;
+  // quem já tinha item elegível para terça continua cotado para terça.
+  const today = spToday();
+  const freightDay = [earliestOpen.data?.shipping_date ?? shippingDateForReceivedDate(today), nextShippingDate(today)]
+    .sort().at(-1) as string;
+  const freight = await db.rpc("envelope_freight_quote", { p_customer: customerId, p_day: freightDay });
+  if (freight.error) throw new Error("Não foi possível carregar os pacotinhos. Confira a instalação do módulo.");
   const ready: EnvelopeUnit[] = [];
   for (let from = 0; ; from += 500) {
     const result = await db.from("envelope_units").select(unitSelect).eq("customer_id", customerId)
