@@ -5,6 +5,7 @@ import { useActionState } from "react";
 import { Loader2 } from "lucide-react";
 
 import { adminSignIn, type AuthFormState } from "@/app/actions/auth";
+import { useAuthRedirect } from "@/components/auth-redirect";
 import { Logo } from "@/components/brand/logo";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -23,6 +24,7 @@ export function LoginForm({ className, ...props }: React.ComponentProps<"div">) 
     adminSignIn,
     undefined
   );
+  useAuthRedirect(state);
 
   return (
     <div className={cn("flex flex-col gap-6", className)} {...props}>
@@ -64,8 +66,8 @@ export function LoginForm({ className, ...props }: React.ComponentProps<"div">) 
               {state?.error ? <FieldError>{state.error}</FieldError> : null}
 
               <Field>
-                <Button type="submit" disabled={pending}>
-                  {pending ? (
+                <Button type="submit" disabled={pending || Boolean(state?.redirectTo)}>
+                  {pending || state?.redirectTo ? (
                     <>
                       <Loader2 className="animate-spin" />
                       Entrando…

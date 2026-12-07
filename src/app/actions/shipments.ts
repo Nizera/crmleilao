@@ -7,7 +7,7 @@ import { listStoreShippingOrders,storeDeclaredTotal,type StoreShippingOrder } fr
 import { listLogisticsShippingItems, type LogisticsShippingItem } from "@/lib/logistics-shipping";
 import { logisticsDeclaredTotal } from "@/lib/shipment-content";
 import {nextShippingDate} from "@/lib/lots";
-import { revalidatePath, updateTag } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 
 import { logWaMessage } from "@/app/actions/lots";
 import { requireAdmin, searchCustomers, type Customer } from "@/lib/dal";
@@ -79,12 +79,12 @@ export async function releaseExternalPrizeFreight(customerId:string,lotIds:strin
 }
 
 function revalidateShipmentPaths() {
-  updateTag("dashboard");
+  // Dashboard em stale-while-revalidate: emitir etiqueta não força o
+  // recálculo do histórico inteiro na próxima abertura. As demais telas são
+  // dinâmicas e leem o estado atual ao navegar; só Envios (tela do operador)
+  // é invalidada de imediato.
+  revalidateTag("dashboard", "max");
   revalidatePath("/admin/envios");
-  revalidatePath("/admin/fidelidade/resgates");
-  revalidatePath("/painel");
-  revalidatePath("/admin/lotes");
-  revalidatePath("/admin/dashboard");
 }
 
 /** Busca de clientes para o formulário de envio. */

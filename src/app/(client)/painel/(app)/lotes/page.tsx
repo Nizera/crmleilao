@@ -6,10 +6,17 @@ import { formatDateBR } from "@/lib/lots";
 export default async function ClientLotsPage({ searchParams }: {
   searchParams: Promise<{ status?: string | string[] }>;
 }) {
-  await requireCustomer();
-  const allLots = await listLots({ hideExpired: true, images: true, description: true });
+  const { customer } = await requireCustomer();
   const awaitingShipment = (await searchParams).status === "awaiting_shipment";
-  const lots = awaitingShipment ? allLots.filter((lot) => lot.status === "paid") : allLots;
+  // Escopo explícito por cliente e filtro no banco: "aguardando envio" não
+  // precisa baixar o histórico inteiro para filtrar em memória.
+  const lots = await listLots({
+    hideExpired: true,
+    images: true,
+    description: true,
+    customerId: customer.id,
+    ...(awaitingShipment ? { status: "paid" as const } : {}),
+  });
 
   const latestAuctionDay = lots.reduce<string | null>(
     (acc, lot) => (acc === null || lot.auction_date > acc ? lot.auction_date : acc),
