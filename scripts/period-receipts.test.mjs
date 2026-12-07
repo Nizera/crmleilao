@@ -28,8 +28,8 @@ test('prêmio zerado não conta como venda recebida, mas seu frete permanece no 
  assert.equal(r.paidLots,0);assert.equal(r.lotsTotal,0);assert.equal(r.freightTotal,20);assert.equal(r.total,20);assert.equal(r.paidCustomers,1);
 });
 test('consulta de fretes pagina, usa paid_at e inclui pagadores sem lote cadastrado no filtro',async()=>{
- const calls=[];const rows=Array.from({length:501},(_,id)=>({...charge,id:String(id)}));
+ const calls=[];const rows=Array.from({length:1001},(_,id)=>({...charge,id:String(id)}));
  const db={from(table){const filters=[];return {select(){return this},eq(...a){filters.push(a);return this},gt(...a){filters.push(a);return this},gte(...a){filters.push(a);return this},lt(...a){filters.push(a);return this},order(){return this},async range(from,to){calls.push({table,filters});return {data:table==='charges'?rows.slice(from,to+1):[],error:null}}}}};
  const source=(await read('period-receipts-server.ts')).replace('import "server-only";','');
- const {loadFreightReceipts}=await import(url(source));const r=await loadFreightReceipts(db,thu);assert.equal(r.charges.length,501);assert.equal(r.store.length,0);assert.equal(calls.length,3);assert.ok(calls.every(c=>c.filters.some(f=>f[0]==='paid_at'&&f[1]===thu.startUtc)));assert.ok(!calls.some(c=>c.filters.some(f=>f[0]==='customer_id'||f[0]==='created_at')));
+ const {loadFreightReceipts}=await import(url(source));const r=await loadFreightReceipts(db,thu);assert.equal(r.charges.length,1001);assert.equal(r.store.length,0);assert.equal(calls.length,3);assert.ok(calls.every(c=>c.filters.some(f=>f[0]==='paid_at'&&f[1]===thu.startUtc)));assert.ok(!calls.some(c=>c.filters.some(f=>f[0]==='customer_id'||f[0]==='created_at')));
 });

@@ -19,6 +19,7 @@ function reportLoader({ missing = true, queryError, lots = [], issues = [], frei
       eq(key, value) { rows = rows.filter(row => field(row,key) === value); return this; },
       neq(key, value) { rows = rows.filter(row => field(row,key) !== value); return this; },
       lte(key, value) { rows = rows.filter(row => field(row,key) <= value); return this; },
+      gte(key, value) { rows = rows.filter(row => field(row,key) >= value); return this; },
       lt(key, value) { rows = rows.filter(row => field(row,key) < value); return this; },
       is(key, value) { rows = rows.filter(row => (field(row,key) ?? null) === value); return this; },
       in(key, values) { rows = rows.filter(row => values.includes(field(row,key))); return this; },

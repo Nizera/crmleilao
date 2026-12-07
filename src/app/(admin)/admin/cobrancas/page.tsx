@@ -37,10 +37,9 @@ export default async function CobrancasPage({
   const range = parseLotRange(first(params.from), first(params.to));
   const expiring24h = first(params.expiring) === "24h";
 
-  const { settings } = await getAppSettings();
-
   let data: ChargePage = { rows: [], total: 0, page, pageSize: 10 };
   let migrationReady = true;
+  const settingsPromise = getAppSettings();
   try {
     if (!range.error) data = await listCharges({
       q,
@@ -58,6 +57,7 @@ export default async function CobrancasPage({
     }
   }
 
+  const { settings } = await settingsPromise;
   return (
     <ChargesView
       key={`${q}/${status}/${range.from}/${range.to}/${expiring24h}/${range.error}`}

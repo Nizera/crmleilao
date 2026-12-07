@@ -12,12 +12,13 @@ export default async function ConfiguracaoPage() {
   const { user, profile } = await requireAdmin();
   const canEdit = profile.role === "owner";
 
-  const { settings, ready } = await getAppSettings();
-  const team = canEdit ? await listTeam().catch(() => null) : null;
-
   // Convites pendentes trazem o token cru (vira link de acesso ao painel do
   // cliente): só o dono lista. Sem isso, staff/viewer pegariam acesso.
-  const invites = canEdit ? await listPendingInvites().catch(() => []) : [];
+  const [{ settings, ready }, team, invites] = await Promise.all([
+    getAppSettings(),
+    canEdit ? listTeam().catch(() => null) : Promise.resolve(null),
+    canEdit ? listPendingInvites().catch(() => []) : Promise.resolve([]),
+  ]);
 
   return (
     <ConfigView

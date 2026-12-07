@@ -105,10 +105,10 @@ export function ChargesView({
   const [, startTransition] = useTransition();
 
   // Status e prazo mudam pelo webhook sem ninguém clicar: a tela se atualiza
-  // sozinha (mesmo intervalo de 20 s do Pix ativo no painel do cliente).
+  // sozinha a cada 60 s (antes 20 s: refresh completo era pesado no banco).
   useEffect(() => {
     const refresh=()=>{if(document.visibilityState==='visible')router.refresh();};
-    const timer=setInterval(refresh,20_000);
+    const timer=setInterval(refresh,60_000);
     document.addEventListener('visibilitychange',refresh);
     return ()=>{clearInterval(timer);document.removeEventListener('visibilitychange',refresh);};
   }, [router]);

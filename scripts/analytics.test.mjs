@@ -357,7 +357,7 @@ test('frete já usado no envio do período não vira pendente por lote novo de o
 
 test('consultas do escopo dividem IDs e paginam sem duplicar ou truncar dados', async () => {
   const ids = Array.from({ length: 115 }, (_, index) => 'customer-' + index);
-  const rows = Array.from({ length: 601 }, (_, index) => ({ id: 'charge-' + index, customer_id: ids[0] }));
+  const rows = Array.from({ length: 1101 }, (_, index) => ({ id: 'charge-' + index, customer_id: ids[0] }));
   for (const id of ids.slice(1)) rows.push({ id, customer_id: id });
   let requests = 0;
   const db = { from() {
@@ -370,8 +370,8 @@ test('consultas do escopo dividem IDs e paginam sem duplicar ou truncar dados', 
     };
   } };
   const result = await scopeServer.fetchScopeRows(db, 'charges', 'customer_id', [...ids, ...ids], 'id');
-  assert.equal(result.data.length, 715);
-  assert.equal(new Set(result.data.map(row => row.id)).size, 715);
+  assert.equal(result.data.length, 1215);
+  assert.equal(new Set(result.data.map(row => row.id)).size, 1215);
   assert.equal(requests, 3);
   await scopeServer.fetchScopeRows(db, 'charges', 'customer_id', [], 'id');
   assert.equal(requests, 3);
