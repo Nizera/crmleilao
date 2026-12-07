@@ -59,6 +59,9 @@ test('relatório adia itens vinculados e sem vínculo, multi-cliente e multi-tip
     const migration = await readFile('supabase/migrations/20261207200000_report_postpone_linked_items.sql', 'utf8');
     await db.exec(migration);
     await db.exec(migration); // idempotente
+    const unmovedMigration = await readFile('supabase/migrations/20261207201000_postpone_items_unmoved.sql', 'utf8');
+    await db.exec(unmovedMigration);
+    await db.exec(unmovedMigration); // idempotente
 
     await db.query('insert into customers values ($1), ($2)', [c1, c2]);
     const snapshot1 = JSON.stringify({
@@ -71,27 +74,31 @@ test('relatório adia itens vinculados e sem vínculo, multi-cliente e multi-tip
       `insert into shipments(id, code, customer_id, batch_date, status, content_snapshot, insurance_value)
        values ($1,'E1',$3,$5,'released',$6,45), ($2,'E2',$4,$5,'pending',null,10), ($7,'E3',$3,$5,'posted',null,10)`,
       [ship1, ship2, c1, c2, FROM, snapshot1, shipPosted]);
-    for (const [lot, customer, code] of [
-      [lotLinked, c1, 'L-VINC'], [lotFree, c2, 'L-LIVRE'],
-      [lotNeighbor, c1, 'L-VIZINHO'], [lotPosted, c1, 'L-POSTADO'],
+    for (const [lot, customer, code, moved] of [
+      [lotLinked, c1, 'L-VINC', true], [lotFree, c2, 'L-LIVRE', false],
+      [lotNeighbor, c1, 'L-VIZINHO', true], [lotPosted, c1, 'L-POSTADO', true],
     ]) {
       await db.query(
         `insert into lots(id, code, customer_id, status, shipping_date, auction_date, moved_at)
-         values ($1,$2,$3,'paid',$4,'2099-11-10',now())`, [lot, code, customer, FROM]);
+         values ($1,$2,$3,'paid',$4,'2099-11-10',case when $5 then now() end)`, [lot, code, customer, FROM, moved]);
     }
     await db.query('insert into shipment_lots values ($1,$2), ($1,$3), ($4,$5)',
       [ship1, lotLinked, lotNeighbor, shipPosted, lotPosted]);
-    for (const [issue, kind, customer, shipment] of [
-      [raffle, 'raffle', c1, ship1], [envelope, 'envelope', c2, ship2], [replacement, 'replacement', c2, null],
+    for (const [issue, kind, customer, shipment, moved] of [
+      [raffle, 'raffle', c1, ship1, true], [envelope, 'envelope', c2, ship2, true],
+      [replacement, 'replacement', c2, null, false],
     ]) {
       await db.query(
-        `insert into logistics_pending(id, code, customer_id, source_kind, shipping_date, shipment_id, moved_at)
-         values ($1,$2,$3,$4,$5,$6,now())`, [issue, kind.toUpperCase(), customer, kind, FROM, shipment]);
+        `insert into logistics_pending(id, code, customer_id, source_kind, shipping_date, shipment_id, moved_at, moved_by)
+         values ($1,$2,$3,$4,$5,$6,case when $7 then now() end,case when $7 then $3::uuid end)`,
+        [issue, kind.toUpperCase(), customer, kind, FROM, shipment, moved]);
     }
-    for (const [order, customer, shipment] of [[storeLinked, c1, ship1], [storeFree, c2, null]]) {
+    for (const [order, customer, shipment, moved] of [[storeLinked, c1, ship1, true], [storeFree, c2, null, false]]) {
       await db.query(
-        `insert into store_orders(id, code, customer_id, payment_status, fulfillment_status, shipment_id, boxed_at)
-         values ($1,$2,$3,'paid','processing',$4,now())`, [order, 'LJ-' + order.slice(0, 4), customer, shipment]);
+        `insert into store_orders(id, code, customer_id, payment_status, fulfillment_status, shipment_id, boxed_at, handled_by)
+         values ($1,$2,$3,'paid',case when $5 then 'processing' else 'awaiting' end,$4,
+                 case when $5 then now() end,case when $5 then $3::uuid end)`,
+        [order, 'LJ-' + order.slice(0, 4), customer, shipment, moved]);
       await db.query('insert into store_order_items values ($1,$2,$3)', [id(), order, 'physical']);
     }
     await db.query('update store_orders set shipping_date=$2 where id=$1', [storeFree, FROM]);
@@ -138,7 +145,8 @@ test('relatório adia itens vinculados e sem vínculo, multi-cliente e multi-tip
     assert.ok(freeStore.to_day > freeStore.from_day);
 
     await db.exec('reset role');
-    // Desvinculados e movidos para o próximo envio, separação reiniciada.
+    // Desvinculados e adiados para o próximo envio. Adiar nunca movimenta:
+    // quem estava sem movimento continua sem; quem já estava movimentado volta sem movimento.
     assert.equal(Number(await scalar('select count(*) from shipment_lots where lot_id=$1', [lotLinked])), 0);
     for (const lot of [lotLinked, lotFree]) {
       const row = (await db.query('select shipping_date::text d, moved_at from lots where id=$1', [lot])).rows[0];
@@ -146,20 +154,23 @@ test('relatório adia itens vinculados e sem vínculo, multi-cliente e multi-tip
     }
     for (const issue of [raffle, envelope, replacement]) {
       const row = (await db.query(
-        'select shipping_date::text d, shipment_id, moved_at from logistics_pending where id=$1', [issue])).rows[0];
-      assert.equal(row.d, TO); assert.equal(row.shipment_id, null); assert.equal(row.moved_at, null);
+        'select shipping_date::text d, shipment_id, moved_at, moved_by from logistics_pending where id=$1', [issue])).rows[0];
+      assert.equal(row.d, TO); assert.equal(row.shipment_id, null);
+      assert.equal(row.moved_at, null); assert.equal(row.moved_by, null);
     }
     for (const order of [storeLinked, storeFree]) {
       const row = (await db.query(
-        'select shipping_date::text d, shipment_id, boxed_at, fulfillment_status from store_orders where id=$1', [order])).rows[0];
+        'select shipping_date::text d, shipment_id, boxed_at, handled_by, fulfillment_status from store_orders where id=$1', [order])).rows[0];
       assert.equal(row.d, order === storeLinked ? TO : freeStore.to_day);
       assert.equal(row.shipment_id, null);
-      assert.equal(row.boxed_at, null); assert.equal(row.fulfillment_status, 'awaiting');
+      assert.equal(row.boxed_at, null); assert.equal(row.handled_by, null);
+      assert.equal(row.fulfillment_status, 'awaiting');
     }
     // Vizinho não selecionado e etiquetas preservados (sem cancelamento).
     assert.equal(Number(await scalar(
       'select count(*) from shipment_lots where shipment_id=$1 and lot_id=$2', [ship1, lotNeighbor])), 1);
     assert.equal(await scalar('select shipping_date::text from lots where id=$1', [lotNeighbor]), FROM);
+    assert.notEqual(await scalar('select moved_at from lots where id=$1', [lotNeighbor]), null);
     assert.deepEqual((await db.query('select code, status from shipments order by code')).rows, [
       { code: 'E1', status: 'released' }, { code: 'E2', status: 'pending' }, { code: 'E3', status: 'posted' },
     ]);

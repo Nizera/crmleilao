@@ -4,15 +4,12 @@ import {filterReportCustomers} from "@/lib/report-search";
 import { useEffect, useRef, useState, useTransition, type FormEvent } from "react";
 import {filterReportMovement, type ReportMovementFilter} from "@/lib/report-movement";
 import { toast } from "sonner";
-import { Eye, LoaderCircle } from "lucide-react";
+import { CalendarClock, Eye, LoaderCircle, PackageCheck } from "lucide-react";
 import { getLotDetailAction } from "@/app/actions/lots";
 import { ImageLightbox } from "@/components/client/image-lightbox";
 
 import { getSeparationReportAction, moveReportItemsToBoxesAction, postponeReportItemsAction } from "@/app/actions/reports";
 import { handleStoreOrderAction } from "@/app/actions/store";
-import { handleEnvelopeLogisticsAction } from "@/app/actions/envelopes";
-import { boxRaffleAward } from "@/app/actions/raffles";
-import { handleLogisticsPendingAction } from "@/app/actions/logistics-pending";
 import { PrintButton } from "@/components/admin/reports/print-button";
 import { Button } from "@/components/ui/button";
 import { Field, FieldLabel } from "@/components/ui/field";
@@ -80,6 +77,17 @@ type Props = {
   initialReport: SeparationReport;
 };
 
+type MoveConfirmation = {
+  ids: string[];
+  description: string;
+  clearSelection?: boolean;
+  store?: {
+    orderId: string;
+    status: string;
+    declaredValue: string;
+  };
+};
+
 export function SeparationReportView({ initialDate, initialReport }: Props) {
   const [storeDeclared,setStoreDeclared]=useState<Record<string,string>>({});
   const [date, setDate] = useState(initialDate);
@@ -89,6 +97,7 @@ export function SeparationReportView({ initialDate, initialReport }: Props) {
   const [search,setSearch] = useState("");
   const [movementFilter, setMovementFilter] = useState<ReportMovementFilter>(UNMOVED);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [moveConfirmation, setMoveConfirmation] = useState<MoveConfirmation | null>(null);
   const [postponeOpen, setPostponeOpen] = useState(false);
   const [postponeReason, setPostponeReason] = useState("");
   const [postponeResponsible, setPostponeResponsible] = useState("");
@@ -98,7 +107,8 @@ export function SeparationReportView({ initialDate, initialReport }: Props) {
   const [loadingImages, setLoadingImages] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
   const busy = useRef(false);
-  useEffect(() => { busy.current = isPending; }, [isPending]);
+  const moveConfirming = useRef(false);
+  useEffect(() => { busy.current = isPending || moveConfirmation !== null || postponeOpen; }, [isPending, moveConfirmation, postponeOpen]);
 
   // A report left open by SAC must reload movements saved by another operator.
   useEffect(() => {
@@ -197,22 +207,48 @@ export function SeparationReportView({ initialDate, initialReport }: Props) {
     });
   };
 
-  const moveSelected = () => {
-    const ids = [...selectedVisibleIds];
-    if (!ids.length) return;
+  const openMoveConfirmation = (confirmation: MoveConfirmation) => {
+    if (isPending || moveConfirming.current) return;
+    setMoveConfirmation({ ...confirmation, ids: [...confirmation.ids] });
+  };
+
+  const confirmMove = () => {
+    const confirmation = moveConfirmation;
+    if (!confirmation || isPending || moveConfirming.current) return;
+    moveConfirming.current = true;
     startTransition(async () => {
-      const result = await moveReportItemsToBoxesAction({ lotIds: ids.filter(id => !id.startsWith("issue:")), issueIds: ids.filter(id => id.startsWith("issue:")).map(id => id.slice(6)) });
-      if (!result.ok) {
-        toast.error(result.error);
+      try {
+        if (confirmation.store) {
+          const form = new FormData();
+          form.set("order_id", confirmation.store.orderId);
+          form.set("status", confirmation.store.status);
+          form.set("declared_value", confirmation.store.declaredValue);
+          const result = await handleStoreOrderAction(form);
+          if (!result.ok) { toast.error(result.error); return; }
+          setMoveConfirmation(null);
+          const refreshed = await getSeparationReportAction(date);
+          if (refreshed.ok) setReport(refreshed.data); else toast.error(refreshed.error);
+          return;
+        }
+
+        const ids = confirmation.ids;
+        if (!ids.length) return;
+        const result = await moveReportItemsToBoxesAction({ lotIds: ids.filter(id => !id.startsWith("issue:")), issueIds: ids.filter(id => id.startsWith("issue:")).map(id => id.slice(6)) });
+        if (!result.ok) {
+          toast.error(result.error);
+          const refreshed = await getSeparationReportAction(date);
+          if (refreshed.ok) { setReport(refreshed.data); setSelectedIds([]); }
+          return;
+        }
+        toast.success(`${result.data.moved} item(ns) movimentado(s) para a caixa do cliente.`);
+        setMoveConfirmation(null);
+        if (confirmation.clearSelection) setSelectedIds([]);
         const refreshed = await getSeparationReportAction(date);
-        if (refreshed.ok) { setReport(refreshed.data); setSelectedIds([]); }
-        return;
+        if (refreshed.ok) setReport(refreshed.data);
+        else toast.error(refreshed.error);
+      } finally {
+        moveConfirming.current = false;
       }
-      toast.success(`${result.data.moved} item(ns) movimentado(s) para a caixa do cliente.`);
-      setSelectedIds([]);
-      const refreshed = await getSeparationReportAction(date);
-      if (refreshed.ok) setReport(refreshed.data);
-      else toast.error(refreshed.error);
     });
   };
 
@@ -335,15 +371,25 @@ export function SeparationReportView({ initialDate, initialReport }: Props) {
         {visibleIds.size > 0 && <Button type="button" variant="outline" disabled={isPending} className="mb-1" onClick={() => { setSelectedIds([...visibleIds].slice(0,100)); if (visibleIds.size > 100) toast.info("Selecionados os primeiros 100 itens visíveis. Movimente este grupo antes dos demais."); }}>Selecionar itens visíveis</Button>}
         {selectedIds.length > 0 && <Button type="button" variant="ghost" disabled={isPending} className="mb-1" onClick={() => setSelectedIds([])}>Limpar seleção</Button>}
         {Math.max(selectedVisibleIds.length, selectedPostponableIds.length) > 100 && <p role="alert" className="text-xs text-destructive">Selecione no máximo 100 itens por operação.</p>}
-        {selectedVisibleIds.length > 0 && (
-          <Button type="button" onClick={moveSelected} disabled={isPending || selectedVisibleIds.length > 100} className="mb-1">
-            Movimentar {selectedVisibleIds.length} item(ns)
-          </Button>
-        )}
-        {selectedPostponableIds.length > 0 && (
-          <Button type="button" variant="outline" onClick={() => { setPostponeError(null); setPostponeOpen(true); }} disabled={isPending || selectedPostponableIds.length > 100} className="mb-1">
-            Adiar envio ({selectedPostponableIds.length})
-          </Button>
+        {(selectedVisibleIds.length > 0 || selectedPostponableIds.length > 0) && (
+          <div className="flex w-full flex-col gap-3 rounded-md border bg-muted/30 p-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-col items-start gap-1">
+              {selectedPostponableIds.length > 0 && (
+                <Button type="button" variant="outline" onClick={() => { setPostponeError(null); setPostponeOpen(true); }} disabled={isPending || selectedPostponableIds.length > 100} className="border-amber-500/70 bg-amber-500/10 text-amber-900 hover:bg-amber-500/20 dark:text-amber-100">
+                  <CalendarClock /> Adiar envio ({selectedPostponableIds.length})
+                </Button>
+              )}
+              <span className="text-xs text-muted-foreground">Tira do envio atual e manda para o próximo.</span>
+            </div>
+            <div className="flex flex-col items-start gap-1 sm:items-end">
+              {selectedVisibleIds.length > 0 && (
+                <Button type="button" onClick={() => openMoveConfirmation({ ids: selectedVisibleIds, clearSelection: true, description: `${selectedVisibleIds.length} item(ns) serão movimentados para a caixa/separação.` })} disabled={isPending || selectedVisibleIds.length > 100}>
+                  <PackageCheck /> Movimentar para caixa ({selectedVisibleIds.length})
+                </Button>
+              )}
+              <span className="text-xs text-muted-foreground">Mantém no envio atual; pede confirmação.</span>
+            </div>
+          </div>
         )}
 
         {isPending && (
@@ -413,11 +459,14 @@ export function SeparationReportView({ initialDate, initialReport }: Props) {
                       <input type="number" min="0.01" max="100000" step="0.01" value={storeDeclared[order.id]??''} onChange={event=>setStoreDeclared(values=>({...values,[order.id]:event.target.value}))} className="h-9 max-w-sm rounded-md border bg-background px-2"/>
                     </label>
                   )}
-                  {!order.dispatched && !order.boxed_at && <Button size="sm" variant="outline" disabled={isPending} className="mt-3 print:hidden" onClick={()=>startTransition(async()=>{
-                    const form=new FormData(); form.set('order_id',order.id); form.set('status',order.fulfillment_status==='awaiting'?'processing':'boxed');form.set('declared_value',order.shipping_declared_value?.toString() ?? storeDeclared[order.id] ?? '');
-                    const result=await handleStoreOrderAction(form);
-                    if(!result.ok){toast.error(result.error);return;}
-                    const refreshed=await getSeparationReportAction(date);if(refreshed.ok)setReport(refreshed.data);else toast.error(refreshed.error);
+                  {!order.dispatched && !order.boxed_at && <Button size="sm" variant="outline" disabled={isPending} className="mt-3 print:hidden" onClick={() => openMoveConfirmation({
+                    ids: [],
+                    description: order.fulfillment_status === "awaiting" ? "1 pedido da loja terá a separação iniciada." : "1 pedido da loja será colocado na caixa do cliente.",
+                    store: {
+                      orderId: order.id,
+                      status: order.fulfillment_status === "awaiting" ? "processing" : "boxed",
+                      declaredValue: order.shipping_declared_value?.toString() ?? storeDeclared[order.id] ?? "",
+                    },
                   })}>{order.fulfillment_status==='awaiting'?'Iniciar separação':'Colocar na caixa do cliente'}</Button>}
                 </div>)}
                 {customer.logisticsPending.map(issue => <div key={issue.id} className="mb-3 rounded-md border border-amber-500/40 p-3 break-inside-avoid">
@@ -426,12 +475,7 @@ export function SeparationReportView({ initialDate, initialReport }: Props) {
                   <p className="mt-1 break-words text-sm">{issue.quantity} × {issue.title}</p>
                   <p className="mt-1 whitespace-pre-wrap break-words text-xs">Motivo: {issue.reason}</p>
                   <p className="mt-1 text-xs">{movementLabel(issue.moved_at, issue.dispatched)}{issue.shipmentCode ? ` · Envio ${issue.shipmentCode}` : ""}</p>
-                  {!issue.moved_at && !issue.dispatched && <Button variant="outline" size="sm" className="mt-2 print:hidden" disabled={isPending} onClick={() => startTransition(async () => {
-                    const result = issue.source_kind === "raffle" ? await boxRaffleAward(issue.id, Number(issue.shipping_declared_value ?? 0)) : issue.source_kind === "envelope" ? await handleEnvelopeLogisticsAction(issue.id, "box") : await handleLogisticsPendingAction(issue.id, "box");
-                    if (!result.ok) { toast.error(result.error); return; }
-                    const refreshed = await getSeparationReportAction(date);
-                    if (refreshed.ok) setReport(refreshed.data); else toast.error(refreshed.error);
-                  })}>Colocar na caixa do cliente</Button>}
+                  {!issue.moved_at && !issue.dispatched && <Button variant="outline" size="sm" className="mt-2 print:hidden" disabled={isPending} onClick={() => openMoveConfirmation({ ids: [`issue:${issue.id}`], description: "1 item será movimentado para a caixa/separação." })}>Colocar na caixa do cliente</Button>}
                 </div>)}
                 {customer.lots.map((lot) => (
                   <div
@@ -496,13 +540,32 @@ export function SeparationReportView({ initialDate, initialReport }: Props) {
           })
         )}
       </div>
+      {moveConfirmation && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 print:hidden" role="dialog" aria-modal="true" aria-label="Confirmar movimentação para a caixa">
+          <div className="grid w-full max-w-lg gap-4 rounded-lg border bg-background p-5 shadow-lg">
+            <div>
+              <h3 className="text-lg font-semibold">Confirmar movimentação</h3>
+              <p className="mt-1 text-sm text-muted-foreground">{moveConfirmation.description}</p>
+            </div>
+            <p className="rounded-md border border-amber-500/40 bg-amber-500/5 p-3 text-sm">
+              Isso <strong>não é adiamento</strong> e não desvincula etiqueta. Se a intenção é tirar o item do envio atual, volte e use <strong>Adiar envio</strong>.
+            </p>
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button type="button" variant="outline" disabled={isPending} onClick={() => setMoveConfirmation(null)}>Voltar</Button>
+              <Button type="button" disabled={isPending} onClick={confirmMove}>
+                {isPending ? "Movimentando…" : "Confirmar movimentação"}
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
       {postponeOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 print:hidden" role="dialog" aria-modal="true" aria-label="Adiar envio dos itens selecionados">
           <form onSubmit={submitPostpone} className="grid max-h-[90vh] w-full max-w-lg gap-4 overflow-y-auto rounded-lg border bg-background p-5 shadow-lg">
             <div>
               <h3 className="text-lg font-semibold">Adiar envio</h3>
               <p className="text-sm text-muted-foreground">
-                {selectedPostponableItems.length} item(ns) selecionado(s), inclusive de clientes diferentes, irão para o próximo envio e deixarão de aparecer no envio atual do cliente.
+                {selectedPostponableItems.length} item(ns) selecionado(s), inclusive de clientes diferentes, irão para o próximo envio e deixarão de aparecer no envio atual do cliente. Os itens ficarão sem movimentação para separação no próximo envio.
               </p>
             </div>
             {linkedSelectedItems.length > 0 ? (
