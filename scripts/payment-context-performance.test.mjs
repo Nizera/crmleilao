@@ -92,7 +92,7 @@ function selfAction(db,{existing=null,authFailure=false}={}){
  const writes=[];
  const real=server(db);
  const actions=load("src/app/actions/charges.ts",{
-  "next/cache":{revalidatePath:()=>{},updateTag:()=>{}},
+  "next/cache":{revalidatePath:()=>{},updateTag:()=>{},revalidateTag:()=>{}},
   "@/lib/charges":core,
   "@/lib/brazilian-document":{isValidBrazilianDocument:()=>true},
   "@/lib/result":{rethrowIfRedirect:()=>{}},

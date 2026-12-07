@@ -5,6 +5,7 @@ import { useState, useActionState } from "react";
 import { Loader2, LogIn } from "lucide-react";
 
 import { customerSignIn } from "@/app/actions/auth";
+import { useAuthRedirect } from "@/components/auth-redirect";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -28,6 +29,7 @@ export function ClientLoginForm({
     customerSignIn,
     undefined,
   );
+  useAuthRedirect(pwState);
 
   return (
     <div className={cn("flex flex-col gap-6", className)} {...props}>
@@ -77,8 +79,8 @@ export function ClientLoginForm({
               ) : null}
 
               <Field>
-                <Button type="submit" disabled={pwPending}>
-                  {pwPending ? (
+                <Button type="submit" disabled={pwPending || Boolean(pwState?.redirectTo)}>
+                  {pwPending || pwState?.redirectTo ? (
                     <>
                       <Loader2 className="animate-spin" />
                       Entrando…

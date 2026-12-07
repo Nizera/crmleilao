@@ -30,7 +30,7 @@ export function CustomerBox({ items, shipments }: { items: BoxItem[]; shipments:
     const refresh = () => {
       if (document.visibilityState === "visible") startRefresh(() => router.refresh());
     };
-    const timer = window.setInterval(refresh, 60_000);
+    const timer = window.setInterval(refresh, 120_000);
     window.addEventListener("focus", refresh);
     return () => {
       window.clearInterval(timer);

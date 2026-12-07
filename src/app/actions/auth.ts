@@ -37,6 +37,8 @@ function migrationMissing(file: string): string {
 export type AuthFormState = {
   error?: string;
   notice?: string;
+  /** Destino pós-login: o cliente navega, sem esperar o destino renderizar. */
+  redirectTo?: string;
 } | undefined;
 
 /* -------------------------------------------------------------------------- */
@@ -73,8 +75,7 @@ export async function adminSignIn(
     return { error: "E-mail ou senha inválidos." };
   }
 
-  revalidatePath("/", "layout");
-  redirect("/admin");
+  return { redirectTo: "/admin" };
 }
 
 export async function adminSignOut(): Promise<void> {
@@ -92,11 +93,11 @@ export async function adminSignOut(): Promise<void> {
  * Pós-login do cliente: endereço incompleto manda para o cadastro,
  * caso contrário vai direto para o painel.
  */
-async function redirectAfterCustomerLogin(
+async function customerLoginDestination(
   supabase: Awaited<ReturnType<typeof createClient>>,
   authUserId: string | undefined,
   returnTo: string = "/painel",
-): Promise<never> {
+): Promise<string> {
   let nextPath = safeCommerceNext(returnTo);
   if (authUserId) {
     const { data: row } = await supabase
@@ -110,8 +111,7 @@ async function redirectAfterCustomerLogin(
     if (row && !isShippingComplete(row)) nextPath = `/painel/cadastro?next=${encodeURIComponent(nextPath)}`;
   }
 
-  revalidatePath("/", "layout");
-  redirect(nextPath);
+  return nextPath;
 }
 
 export async function customerSignIn(
@@ -167,7 +167,13 @@ export async function customerSignIn(
     return { error: "E-mail, WhatsApp ou senha incorretos." };
   }
 
-  await redirectAfterCustomerLogin(supabase, data.user?.id, safeCommerceNext(formData.get("next")));
+  return {
+    redirectTo: await customerLoginDestination(
+      supabase,
+      data.user?.id,
+      safeCommerceNext(formData.get("next")),
+    ),
+  };
 }
 
 /**
@@ -349,7 +355,7 @@ export async function acceptCustomerInvite(
     return { error: dbError("entrar após convite", signInError) };
   }
 
-  await redirectAfterCustomerLogin(supabase, authUserId);
+  return { redirectTo: await customerLoginDestination(supabase, authUserId) };
 }
 
 export async function customerSignOut(): Promise<void> {

@@ -4,6 +4,7 @@ import { useActionState } from "react";
 import { KeyRound, Loader2, Lock } from "lucide-react";
 
 import { acceptCustomerInvite } from "@/app/actions/auth";
+import { useAuthRedirect } from "@/components/auth-redirect";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import {
@@ -28,6 +29,7 @@ export function InviteAcceptForm({
     acceptCustomerInvite,
     undefined,
   );
+  useAuthRedirect(state);
 
   return (
     <form action={action} className="w-full">

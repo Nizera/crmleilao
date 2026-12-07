@@ -28,3 +28,29 @@ test('líquido da rifa desconta 1% do bruto confirmado, com centavos consistente
   const stats=summarizeRaffleCampaigns([{campaign_id:'c',status:'paid',amount:100,numbers:[0],created_at:'2026-11-07',paid_at:'2026-11-07'},{campaign_id:'c',status:'pending',amount:500,numbers:[1],created_at:'2026-11-07',paid_at:null},{campaign_id:'c',status:'cancelled',amount:100,numbers:[2],created_at:'2026-11-07',paid_at:null}]);
   assert.equal(raffleNetRevenue(stats.c.received).net,99);
 });
+test('listagens usam resumo agregado com cache, sem varrer pedidos a cada abertura', () => {
+  const server = fs.readFileSync('src/lib/raffle-presentation-server.ts', 'utf8');
+  assert.match(server, /rpc\("raffle_campaign_summaries"/);
+  assert.match(server, /unstable_cache\(loadRaffleSummaries/);
+  assert.match(server, /revalidate: 60/);
+  const migration = fs.readFileSync('supabase/migrations/20261207193000_raffle_campaign_summaries.sql', 'utf8');
+  assert.match(migration, /sum\(cardinality\(o\.numbers\)\)/);
+  assert.match(migration, /grant execute on function public\.raffle_campaign_summaries\(uuid\[\]\) to service_role/);
+  for (const page of ['src/app/(admin)/admin/rifa/page.tsx', 'src/app/(client)/painel/(app)/rifas/page.tsx']) {
+    const source = fs.readFileSync(page, 'utf8');
+    assert.match(source, /readRaffleSummaries/);
+    assert.doesNotMatch(source, /readRafflePresentation/);
+    assert.match(source, /<Suspense/);
+  }
+});
+test('login devolve destino sem renderizar dashboard/painel na action', () => {
+  const auth = fs.readFileSync('src/app/actions/auth.ts', 'utf8');
+  assert.match(auth, /return \{ redirectTo: "\/admin" \}/);
+  assert.doesNotMatch(auth, /redirect\("\/admin"\)/);
+  assert.doesNotMatch(auth, /redirect\(nextPath\)/);
+});
+test('emissão não força recálculo imediato do dashboard', () => {
+  const shipments = fs.readFileSync('src/app/actions/shipments.ts', 'utf8');
+  assert.match(shipments, /revalidateTag\("dashboard", "max"\)/);
+  assert.doesNotMatch(shipments, /updateTag\("dashboard"\)/);
+});
