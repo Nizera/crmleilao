@@ -288,3 +288,28 @@ test('arremate integralmente coberto por voucher continua dependendo do frete',a
  const ready=await reportLoader({missing:false,lots:[item,lot('pending','a','pending_payment')],freight:[{customer_id:'a',status:'paid'}]}).load();
  assert.equal(ready.customers[0].lots[0].id,'voucher');assert.equal(ready.customers[0].hasPendingPayment,true);
 });
+
+test('lote em etiqueta pendente da data aparece com vínculo para adiamento', async () => {
+  const links = [{ lot_id: 'linked', shipment: { code: 'E-PEND', batch_date: '2026-11-03', status: 'pending' } }];
+  const report = await reportLoader({
+    lots: [lot('linked', 'a')], links,
+    freight: [{ customer_id: 'a', status: 'due' }],
+  }).load();
+  assert.equal(report.customers.length, 1);
+  assert.equal(report.customers[0].lots[0].shipmentCode, 'E-PEND');
+  assert.equal(report.customers[0].lots[0].shipmentStatus, 'pending');
+});
+
+test('pedido da loja adiado aparece só na data explícita do próximo envio', async () => {
+  const orders = [{ id: 'store-postponed', code: 'LJ-ADIADO', customer_id: 'a', payment_status: 'paid',
+    fulfillment_status: 'awaiting', shipment_id: null, shipping_date: '2026-11-10',
+    created_at: '2026-11-01T10:00:00Z', boxed_at: null,
+    items: [{ name: 'Card', quantity: 1, delivery_kind: 'physical', unit_cash: 10, unit_coins: 0 }] }];
+  const loader = reportLoader({ missing: false, orders,
+    lots: [{ ...lot('lot-next', 'a'), shipping_date: '2026-11-10' }],
+    freight: [{ customer_id: 'a', status: 'paid' }] });
+  assert.equal((await loader.load('2026-11-03')).customers.length, 0);
+  const next = await loader.load('2026-11-10');
+  assert.equal(next.customers.length, 1);
+  assert.equal(next.customers[0].storeOrders[0].shippingDate, '2026-11-10');
+});

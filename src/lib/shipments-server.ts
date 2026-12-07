@@ -310,9 +310,8 @@ export async function listShipmentQueue(params: {
   // Sem corte de data: pedido antigo pago e nao despachado entra na proxima
   // saida. O !inner so evita transferir pedidos sem item fisico, que o filtro
   // em memoria abaixo ja descartava (mesmo conjunto final).
-  const storeQuery=admin.from('store_orders').select('id,customer_id,items:store_order_items!inner(delivery_kind),customers(id,name,phone_e164)').eq('payment_status','paid').neq('fulfillment_status','fulfilled').is('shipment_id',null).eq('items.delivery_kind','physical').order('created_at').order('id');
-  const storeInPeriod=(!params.periodFrom||storeDate>=params.periodFrom)&&(!params.periodTo||storeDate<=params.periodTo);
-  const storePromise=storeInPeriod?collectShipmentQueueRows((from,to)=>storeQuery.range(from,to),allForDay):Promise.resolve([]);
+  const storeQuery=admin.from('store_orders').select('id,customer_id,shipping_date,items:store_order_items!inner(delivery_kind),customers(id,name,phone_e164)').eq('payment_status','paid').neq('fulfillment_status','fulfilled').is('shipment_id',null).eq('items.delivery_kind','physical').order('created_at').order('id');
+  const storePromise=collectShipmentQueueRows((from,to)=>storeQuery.range(from,to),allForDay);
   let prizeQuery=admin.from('logistics_pending').select('id,customer_id,shipping_date,source_kind,customers(id,name,phone_e164)').in('source_kind',['raffle','envelope']).is('cancelled_at',null).is('shipment_id',null).order('shipping_date').order('id');
   // Prêmio atrasado continua na fila da próxima saída, como no relatório.
   if(params.periodFrom)prizeQuery=prizeQuery.gte('shipping_date',params.periodFrom);
@@ -336,7 +335,15 @@ export async function listShipmentQueue(params: {
     } | null;
   }[];
 
-  const storeCustomers=(storeResult.data??[]).filter(o=>o.items.some(i=>i.delivery_kind==='physical')&&(!params.periodFrom||storeDate>=params.periodFrom)&&(!params.periodTo||storeDate<=params.periodTo));
+  // Pedido adiado só entra na fila da sua data (ou da próxima saída após ela);
+  // sem data explícita, pedido antigo continua entrando na próxima saída.
+  const storeCustomers=(storeResult.data??[]).filter(o=>{
+    if(!o.items.some(i=>i.delivery_kind==='physical'))return false;
+    const effective=(o as {shipping_date?:string|null}).shipping_date??storeDate;
+    if(params.periodTo&&effective>params.periodTo)return false;
+    if(params.periodFrom&&effective<params.periodFrom&&params.periodFrom>storeDate)return false;
+    return true;
+  });
   const prizeCustomers=allForDay?prizeRows:prizeRows.slice(0,QUEUE_LOTS_CAP);
   const truncated = !allForDay && (rows.length > QUEUE_LOTS_CAP || storeResult.data.length>QUEUE_LOTS_CAP || prizeRows.length>QUEUE_LOTS_CAP);
   if (!allForDay && rows.length > QUEUE_LOTS_CAP) rows.length = QUEUE_LOTS_CAP;

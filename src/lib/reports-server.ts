@@ -21,6 +21,8 @@ export type SeparationLot = {
   status: LotStatus;
   movedAt: string | null;
   dispatched?: boolean;
+  shipmentCode?: string | null;
+  shipmentStatus?: string | null;
   movedItems: string[];
   searchItems?: string[];
 };
@@ -37,8 +39,8 @@ export type SeparationAddress = {
 
 export type SeparationCustomer = {
   hasPendingPayment?: boolean;
-  logisticsPending?: { dispatched?: boolean; shippingDate?: string; id: string; code: string; title: string; quantity: number; reason: string; source_kind: string; shipping_declared_value: number; moved_at: string | null; shipmentCode?: string | null }[];
-  storeOrders?: {dispatched?:boolean;shippingDate?:string;shipping_declared_value?:number|null;id:string;code:string;boxed_at:string|null;fulfillment_status:string;items:{name:string;quantity:number;delivery_kind:string}[]}[];
+  logisticsPending?: { dispatched?: boolean; shippingDate?: string; id: string; code: string; title: string; quantity: number; reason: string; source_kind: string; shipping_declared_value: number; moved_at: string | null; shipmentCode?: string | null; shipmentStatus?: string | null }[];
+  storeOrders?: {dispatched?:boolean;shippingDate?:string;shipmentCode?:string|null;shipmentStatus?:string|null;shipping_declared_value?:number|null;id:string;code:string;boxed_at:string|null;fulfillment_status:string;items:{name:string;quantity:number;delivery_kind:string}[]}[];
   customerId: string;
   name: string | null;
   phone_e164: string;
@@ -86,7 +88,7 @@ type LotRow = {
 
 type ReportStoreRow = NonNullable<SeparationCustomer["storeOrders"]>[number] & {customer_id:string;created_at:string;shippingDate:string};
 
-const REPORT_STORE_SELECT = "id,code,customer_id,created_at,boxed_at,fulfillment_status,shipping_declared_value,shipment:shipments(batch_date,status),items:store_order_items(name,quantity,delivery_kind,unit_cash,unit_coins)";
+const REPORT_STORE_SELECT = "id,code,customer_id,created_at,boxed_at,fulfillment_status,shipping_date,shipping_declared_value,shipment:shipments(code,batch_date,status),items:store_order_items(name,quantity,delivery_kind,unit_cash,unit_coins)";
 
 async function loadReportStoreOrders(shippingDate?: string): Promise<ReportStoreRow[]> {
   const admin=createAdminClient();
@@ -96,13 +98,15 @@ async function loadReportStoreOrders(shippingDate?: string): Promise<ReportStore
       const {data,error}=await build(from,from+REPORT_LOTS_PAGE_SIZE-1);
       if(error)throw new Error("Não foi possível conferir os pedidos da loja para a separação.");
       for (const raw of data ?? []) {
-        const order=raw as {id:string;created_at:string;fulfillment_status:string;shipping_declared_value:number|null;shipment:{batch_date?:string;status?:string}|{batch_date?:string;status?:string}[]|null;items:{name:string;quantity:number;delivery_kind:string;unit_cash:number|string;unit_coins:number|string}[]|null};
+        const order=raw as {id:string;created_at:string;fulfillment_status:string;shipping_date?:string|null;shipping_declared_value:number|null;shipment:{code?:string;batch_date?:string;status?:string}|{code?:string;batch_date?:string;status?:string}[]|null;items:{name:string;quantity:number;delivery_kind:string;unit_cash:number|string;unit_coins:number|string}[]|null};
         const physical = order.items?.filter(item => item.delivery_kind === "physical") ?? [];
         if (!physical.length) continue;
-        const shipment = (Array.isArray(order.shipment) ? order.shipment[0] : order.shipment) as {batch_date?: string; status?: string} | null;
+        const shipment = (Array.isArray(order.shipment) ? order.shipment[0] : order.shipment) as {code?: string; batch_date?: string; status?: string} | null;
         byId.set(order.id,{...order,
           shipping_declared_value: resolveStoreDeclaredValue(order.shipping_declared_value, physical),
-          shippingDate: shipment?.status !== "cancelled" && shipment?.batch_date || nextShippingDate(spDayOf(order.created_at)),
+          shippingDate: (shipment?.status !== "cancelled" && shipment?.batch_date) || order.shipping_date || nextShippingDate(spDayOf(order.created_at)),
+          shipmentCode: shipment?.status !== "cancelled" ? shipment?.code ?? null : null,
+          shipmentStatus: shipment?.status !== "cancelled" ? shipment?.status ?? null : null,
           dispatched: order.fulfillment_status === "fulfilled" || ["posted", "delivered"].includes(shipment?.status ?? ""),
         } as unknown as ReportStoreRow);
       }
@@ -126,6 +130,10 @@ async function loadReportStoreOrders(shippingDate?: string): Promise<ReportStore
     collect((from,to)=>admin.from("store_orders").select(REPORT_STORE_SELECT)
       .eq("payment_status","paid")
       .gte("created_at",`${windowStart}T00:00:00-03:00`).lt("created_at",`${shippingDate}T00:00:00-03:00`)
+      .order("created_at").order("id").range(from,to)),
+    // Pedido adiado para esta data (data explícita), mesmo criado há mais tempo.
+    collect((from,to)=>admin.from("store_orders").select(REPORT_STORE_SELECT)
+      .eq("payment_status","paid").eq("shipping_date",shippingDate)
       .order("created_at").order("id").range(from,to)),
   ]);
   return [...byId.values()].filter(order=>order.shippingDate===shippingDate);
@@ -151,7 +159,7 @@ export async function getSeparationReport(
 
   // Uma única consulta pela data prevista do item evita repetir prêmios entre
   // dias ou incluí-los novamente pela data da etiqueta.
-  type PendingRow = { shipping_date: string; id: string; code: string; title: string; quantity: number; reason: string; source_kind: string; shipping_declared_value: number; moved_at: string | null; customers: LotRow["customers"]; shipment?: { code: string; status: string } | null };
+  type PendingRow = { shipping_date: string; id: string; code: string; title: string; quantity: number; reason: string; source_kind: string; shipping_declared_value: number; moved_at: string | null; customers: LotRow["customers"]; shipment?: { code: string; batch_date?: string; status: string } | null };
   const loadPending = async () => {
     const pendingRows: PendingRow[] = [];
     const warnings: string[] = [];
@@ -207,17 +215,26 @@ export async function getSeparationReport(
   // não podem retirar seu conteúdo da separação nem do histórico impresso.
   const releasedLotIds = new Set<string>();
   const dispatchedLotIds = new Set<string>();
+  const lotShipment = new Map<string, { code: string | null; status: string }>();
   await Promise.all(chunksOf(rows,200).map(async chunk => {
     const ids = chunk.map(row => row.id);
     const links = await admin.from("shipment_lots")
-        .select("lot_id,shipment:shipments!inner(batch_date,status)")
-        .in("lot_id", ids).eq("shipment.batch_date", shippingDate)
-        .in("shipment.status", ["released", "posted", "delivered"]);
+        .select("lot_id,shipment:shipments!inner(code,batch_date,status)")
+        .in("lot_id", ids);
     if (links.error) throw new Error("Não foi possível conferir os pacotes da separação.");
     for (const link of links.data ?? []) {
-      releasedLotIds.add(link.lot_id);
       const shipment = Array.isArray(link.shipment) ? link.shipment[0] : link.shipment;
-      if (shipment && ["posted","delivered"].includes(shipment.status)) dispatchedLotIds.add(link.lot_id);
+      if (!shipment || shipment.status === "cancelled") continue;
+      if (!lotShipment.has(link.lot_id) || shipment.batch_date === shippingDate) {
+        lotShipment.set(link.lot_id, { code: shipment.code ?? null, status: shipment.status });
+      }
+      // Etiqueta desta data (pendente ou liberada) já passou pela conferência:
+      // o lote aparece para separação/adiamento mesmo com frete pendente.
+      if (shipment.batch_date === shippingDate
+          && ["pending", "released", "posted", "delivered"].includes(shipment.status)) {
+        releasedLotIds.add(link.lot_id);
+      }
+      if (["posted","delivered"].includes(shipment.status)) dispatchedLotIds.add(link.lot_id);
     }
   }));
 
@@ -292,6 +309,8 @@ export async function getSeparationReport(
       status: row.status,
       movedAt: row.moved_at,
       dispatched: dispatchedLotIds.has(row.id) || ["shipped","delivered"].includes(row.status),
+      shipmentCode: lotShipment.get(row.id)?.code ?? null,
+      shipmentStatus: lotShipment.get(row.id)?.status ?? null,
       movedItems: itemsByLot.get(row.id) ?? [],
       searchItems: searchableItemsByLot.get(row.id) ?? [],
       createdAt: row.created_at,
@@ -329,7 +348,8 @@ export async function getSeparationReport(
     };
     entry.logisticsPending = [...(entry.logisticsPending ?? []), {
       shippingDate: row.shipping_date, id: row.id, code: row.code, title: row.title, quantity: row.quantity, reason: row.reason, source_kind: row.source_kind, shipping_declared_value: Number(row.shipping_declared_value), moved_at: row.moved_at,
-      shipmentCode: row.shipment?.code ?? null,
+      shipmentCode: row.shipment?.status !== "cancelled" ? row.shipment?.code ?? null : null,
+      shipmentStatus: row.shipment?.status !== "cancelled" ? row.shipment?.status ?? null : null,
       dispatched: ["posted","delivered"].includes(row.shipment?.status ?? ""),
     }];
     byCustomer.set(customer.id, entry);

@@ -29,6 +29,43 @@ export async function moveReportItemsToBoxesAction(input: unknown): Promise<Acti
   } catch (error) { rethrowIfRedirect(error); return failure("Não foi possível movimentar a seleção."); }
 }
 
+/**
+ * Adia itens selecionados do relatório para o próximo envio, desvinculando
+ * os que já estão em etiqueta pendente/aguardando postagem. A operação é
+ * atômica no banco e registra motivo/responsável em auditoria.
+ */
+export async function postponeReportItemsAction(input: unknown): Promise<ActionResult<{ postponed: number; linked: number }>> {
+  try {
+    const { profile } = await requireAdmin();
+    if (profile.role === "viewer") return failure("Seu perfil é somente leitura.");
+    const ids = z.array(z.uuid()).max(100).refine(values => values.length === new Set(values).size);
+    const parsed = z.object({
+      lotIds: ids,
+      issueIds: ids,
+      storeIds: ids,
+      reason: z.string().trim().min(3, "Informe o motivo do adiamento.").max(500),
+      responsible: z.string().trim().min(2, "Informe o nome do responsável.").max(120),
+    }).refine(value => {
+      const total = value.lotIds.length + value.issueIds.length + value.storeIds.length;
+      return total >= 1 && total <= 100;
+    }).safeParse(input);
+    if (!parsed.success) {
+      return failure(parsed.error.issues[0]?.message ?? "Confira a seleção, o motivo e o responsável.");
+    }
+    const { data, error } = await (await createClient()).rpc("postpone_report_items", {
+      p_lot_ids: parsed.data.lotIds,
+      p_issue_ids: parsed.data.issueIds,
+      p_store_ids: parsed.data.storeIds,
+      p_reason: parsed.data.reason,
+      p_responsible: parsed.data.responsible,
+    });
+    if (error?.code === "PGRST202") return failure("O adiamento pelo relatório precisa da atualização do banco. Nenhum item foi alterado.");
+    if (error) return failure(error.code === "P0001" ? error.message : "Não foi possível adiar a seleção. Nenhum item foi alterado.");
+    for (const path of ["/admin/relatorios", "/admin/envios", "/admin/lotes", "/admin/pendencias", "/admin/rifa/premios", "/admin/fidelidade/resgates", "/painel"]) revalidatePath(path, "layout");
+    return { ok: true, data: { postponed: Number(data.postponed), linked: Number(data.linked) } };
+  } catch (error) { rethrowIfRedirect(error); return failure("Não foi possível adiar a seleção. Atualize o relatório e tente novamente."); }
+}
+
 /** Recarrega o relatório de separação quando a data muda na tela. */
 export async function getSeparationReportAction(
   shippingDate: string,
