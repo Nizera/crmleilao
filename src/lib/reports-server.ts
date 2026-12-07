@@ -39,7 +39,7 @@ export type SeparationAddress = {
 
 export type SeparationCustomer = {
   hasPendingPayment?: boolean;
-  logisticsPending?: { dispatched?: boolean; shippingDate?: string; id: string; code: string; title: string; quantity: number; reason: string; source_kind: string; shipping_declared_value: number; moved_at: string | null; shipmentCode?: string | null; shipmentStatus?: string | null }[];
+  logisticsPending?: { dispatched?: boolean; shippingDate?: string; id: string; code: string; title: string; quantity: number; reason: string; source_kind: string; shipping_declared_value: number; moved_at: string | null; shipmentCode?: string | null; shipmentStatus?: string | null; moveBlockedReason?: string | null }[];
   storeOrders?: {dispatched?:boolean;shippingDate?:string;shipmentCode?:string|null;shipmentStatus?:string|null;shipping_declared_value?:number|null;id:string;code:string;boxed_at:string|null;fulfillment_status:string;items:{name:string;quantity:number;delivery_kind:string}[]}[];
   customerId: string;
   name: string | null;
@@ -211,6 +211,37 @@ export async function getSeparationReport(
   ]);
   const physicalStore = preloadedStore ? preloadedStore.filter(order=>order.shippingDate===shippingDate) : storeOrders;
 
+  // A movimentação valida o pagamento no banco. Antecipar essa regra aqui
+  // evita que um item inelegível derrube a seleção inteira no relatório.
+  const paidEnvelopeLogistics = new Set<string>();
+  const paidRaffleLogistics = new Set<string>();
+  await Promise.all([
+    ...chunksOf(pendingRows.filter(row => row.source_kind === "envelope").map(row => row.id), 200).map(async ids => {
+      const { data, error } = await admin.from("envelope_units")
+        .select("logistics_id,order:envelope_orders!inner(status)")
+        .in("logistics_id", ids).eq("order.status", "paid");
+      if (error) throw new Error("Não foi possível conferir o pagamento dos pacotinhos da separação.");
+      for (const row of data ?? []) if (row.logistics_id) paidEnvelopeLogistics.add(row.logistics_id);
+    }),
+    ...chunksOf(pendingRows.filter(row => row.source_kind === "raffle").map(row => row.id), 200).map(async ids => {
+      const { data, error } = await admin.from("raffle_awards")
+        .select("logistics_id,order:raffle_orders!inner(status)")
+        .in("logistics_id", ids).eq("order.status", "paid");
+      if (error) throw new Error("Não foi possível conferir o pagamento dos prêmios da separação.");
+      for (const row of data ?? []) if (row.logistics_id) paidRaffleLogistics.add(row.logistics_id);
+    }),
+  ]);
+  const moveBlockedReason = (row: PendingRow): string | null => {
+    if (row.moved_at || ["posted", "delivered"].includes(row.shipment?.status ?? "")) return null;
+    if (row.source_kind === "envelope" && !paidEnvelopeLogistics.has(row.id)) {
+      return "Confira o pagamento desta figurinha antes de separar: não há compra paga vinculada.";
+    }
+    if (row.source_kind === "raffle" && !paidRaffleLogistics.has(row.id)) {
+      return "Confira o pagamento do prêmio antes da separação: não há cota paga vinculada.";
+    }
+    return null;
+  };
+
   // Um pacote liberado já passou pela conferência: pendências de outra data
   // não podem retirar seu conteúdo da separação nem do histórico impresso.
   const releasedLotIds = new Set<string>();
@@ -351,6 +382,7 @@ export async function getSeparationReport(
       shipmentCode: row.shipment?.status !== "cancelled" ? row.shipment?.code ?? null : null,
       shipmentStatus: row.shipment?.status !== "cancelled" ? row.shipment?.status ?? null : null,
       dispatched: ["posted","delivered"].includes(row.shipment?.status ?? ""),
+      moveBlockedReason: moveBlockedReason(row),
     }];
     byCustomer.set(customer.id, entry);
   }
