@@ -14,6 +14,7 @@ test('recuperação em lote é atômica, reinicia 24h e rejeita seleção insegu
   await db.exec(await readFile('supabase/migrations/0063_future_lots_only_deadlines.sql','utf8'));
   await db.exec(`create trigger lot_deadline before insert or update on lots for each row execute function set_lot_payment_deadline()`);
   await db.exec(await readFile('supabase/migrations/0087_recover_cancelled_lots_batch.sql','utf8'));
+  await db.exec(await readFile('supabase/migrations/20261207190000_recover_cancelled_lots_multi_customer.sql','utf8'));
   const customer=crypto.randomUUID(), a=crypto.randomUUID(),b=crypto.randomUUID();
   const insert=async(id,c=customer)=>db.query("insert into lots(id,customer_id,status,arremate_value,payment_due_at,payment_expired_at,pix_paused_at,moved_at)values($1,$2,'cancelled',20,now()-interval '1 day',now(),now(),now())",[id,c]);
   await insert(a);await insert(b);
@@ -29,7 +30,7 @@ test('recuperação em lote é atômica, reinicia 24h e rejeita seleção insegu
   await assert.rejects(recover([a,b]),/Nenhum lote foi alterado/);
   assert.equal((await db.query('select status from lots where id=$1',[a])).rows[0].status,'cancelled');
   await db.query('update lots set charge_id=null where id=$1',[b]);
-  const other=crypto.randomUUID();await insert(other,crypto.randomUUID());await assert.rejects(recover([a,other]),/mesmo cliente/);
+  const other=crypto.randomUUID();await insert(other,crypto.randomUUID());assert.equal((await recover([a,other])).rows[0].n,2);await db.query("update lots set status='cancelled' where id=any($1::uuid[])",[[a,other]]);
   await assert.rejects(recover([a,a]),/diferentes/);await assert.rejects(recover([]),/diferentes/);await assert.rejects(recover([a,crypto.randomUUID()]),/não foi encontrado/);
   await db.query('insert into shipment_lots values($1)',[b]);await assert.rejects(recover([a,b]),/vinculado a envio/);await db.exec('delete from shipment_lots');
   await db.query('insert into lot_items values($1,true)',[b]);await assert.rejects(recover([a,b]),/estoque movimentado/);await db.exec('delete from lot_items');
