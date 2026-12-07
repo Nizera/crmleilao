@@ -313,3 +313,31 @@ test('pedido da loja adiado aparece só na data explícita do próximo envio', a
   assert.equal(next.customers.length, 1);
   assert.equal(next.customers[0].storeOrders[0].shippingDate, '2026-11-10');
 });
+
+test('relatório exige confirmação antes de movimentar e separa Adiar de Movimentar', () => {
+  const source = readFileSync('src/components/admin/reports/separation-report-view.tsx', 'utf8');
+  const confirmStart = source.indexOf('const confirmMove = () => {');
+  const confirmEnd = source.indexOf('const submitPostpone =', confirmStart);
+  assert.ok(confirmStart >= 0 && confirmEnd > confirmStart);
+  const confirmMove = source.slice(confirmStart, confirmEnd);
+  const outsideConfirmMove = source.slice(0, confirmStart) + source.slice(confirmEnd);
+
+  assert.match(source, /openMoveConfirmation\(\{ ids: selectedVisibleIds, clearSelection: true/);
+  assert.match(source, /openMoveConfirmation\(\{ ids: \[`issue:\$\{issue\.id\}`\]/);
+  assert.match(source, /store: \{\s+orderId: order\.id/);
+  assert.match(source, /Confirmar movimentação/);
+  assert.match(source, /não é adiamento<\/strong> e não desvincula etiqueta/);
+  assert.match(source, /onClick=\{\(\) => setMoveConfirmation\(null\)\}>Voltar<\/Button>/);
+  assert.match(source, /onClick=\{confirmMove\}/);
+  assert.match(source, /CalendarClock \/> Adiar envio/);
+  assert.match(source, /PackageCheck \/> Movimentar para caixa/);
+  assert.match(source, /Os itens ficarão sem movimentação para separação no próximo envio/);
+
+  // Abrir o modal ou voltar não pode chamar nenhuma action de movimentação:
+  // as chamadas reais ficam somente dentro de confirmMove.
+  assert.equal((confirmMove.match(/moveReportItemsToBoxesAction\(/g) ?? []).length, 1);
+  assert.equal((confirmMove.match(/handleStoreOrderAction\(/g) ?? []).length, 1);
+  assert.doesNotMatch(outsideConfirmMove, /moveReportItemsToBoxesAction\(/);
+  assert.doesNotMatch(outsideConfirmMove, /handleStoreOrderAction\(/);
+  assert.doesNotMatch(source, /onClick=\{moveSelected\}/);
+});
