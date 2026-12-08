@@ -52,7 +52,7 @@ export async function recordExternalFreightPayment(customerId:string,day:string,
  try{const {profile}=await requireAdmin();if(profile.role==='viewer')return failure('Seu perfil é somente leitura.');
  if(!z.object({customerId:z.uuid(),day:z.iso.date(),reason:z.string().trim().min(5).max(350)}).safeParse({customerId,day,reason}).success)return failure('Confira a data e informe o motivo da confirmação.');
  const {error}=await(await createClient()).rpc('record_external_freight_payment',{p_customer:customerId,p_day:day,p_reason:reason.trim()});
- if(error)return failure(error.code==='P0001'?error.message:'Não foi possível registrar. Confira a migration 0078.');
+ if(error)return failure(error.code==='P0001'?error.message:'Não foi possível registrar. Confira a migration do frete externo.');
  revalidateShipmentPaths();revalidatePath('/admin/cobrancas');return {ok:true,data:null};
  }catch(error){rethrowIfRedirect(error);return failure('Não foi possível registrar o frete pago por fora.');}
 }

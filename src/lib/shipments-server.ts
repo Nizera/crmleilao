@@ -30,7 +30,7 @@ import type {
 } from "@/lib/shipments";
 import { spToday } from "@/lib/dates";
 import { recipientIssues } from "@/lib/shipment-readiness";
-import {freightPeriodForDate} from "@/lib/freight";
+import {freightPeriodForShippingDate} from "@/lib/freight";
 import { nextShippingDate } from "@/lib/lots";
 import { notifyCustomer } from "@/lib/notifications-server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -372,7 +372,7 @@ export async function listShipmentQueue(params: {
     }
     const scopedChargeIds=new Set((pending.data??[]).map(l=>l.charge_id).filter(Boolean));
     // O prazo local não confirma cancelamento no provedor. Igual à validação de emissão.
-    for (const row of charges.data ?? []) if (scopedChargeIds.has(row.id)||(Number(row.freight_amount)>0&&row.freight_period===freightPeriodForDate(scopeDay))) customersWithOpenCharges.add(row.customer_id);
+    for (const row of charges.data ?? []) if (scopedChargeIds.has(row.id)||(Number(row.freight_amount)>0&&row.freight_period===freightPeriodForShippingDate(scopeDay))) customersWithOpenCharges.add(row.customer_id);
     for (const row of freight.data ?? []) freightStates.set(row.customer_id, row.status as ShipmentFreightStatus);
   });
 

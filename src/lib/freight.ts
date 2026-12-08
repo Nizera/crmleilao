@@ -68,6 +68,13 @@ export function freightPeriodForDate(iso: string): string {
     .slice(0, 10);
 }
 
+/** Período cujo envio sai na data informada: a terça anterior ao envio. */
+export function freightPeriodForShippingDate(iso: string): string {
+  return new Date(isoToUtcDate(iso).getTime() - 7 * 86_400_000)
+    .toISOString()
+    .slice(0, 10);
+}
+
 /** Fim do período (exclusivo): início + 7 dias (a próxima terça). */
 export function freightPeriodEnd(start: string): string {
   const date = isoToUtcDate(start);
