@@ -62,6 +62,13 @@ test('relatório adia itens vinculados e sem vínculo, multi-cliente e multi-tip
     const unmovedMigration = await readFile('supabase/migrations/20261207201000_postpone_items_unmoved.sql', 'utf8');
     await db.exec(unmovedMigration);
     await db.exec(unmovedMigration); // idempotente
+    await db.exec(`alter table envelope_orders add column kind text, add column quantity int,
+      add column amount_cents int, add column fee_cents int, add column refunded_cents int,
+      add column created_at timestamptz, add column paid_at timestamptz;
+      alter table envelope_units add column rarity text, add column opened_at timestamptz;`);
+    const bugfix = await readFile('supabase/migrations/20261207210000_report_dashboard_bugfix.sql', 'utf8');
+    await db.exec(bugfix);
+    await db.exec(bugfix); // idempotente
 
     await db.query('insert into customers values ($1), ($2)', [c1, c2]);
     const snapshot1 = JSON.stringify({
@@ -113,9 +120,9 @@ test('relatório adia itens vinculados e sem vínculo, multi-cliente e multi-tip
     assert.equal(await scalar('select shipping_date::text from store_orders where id=$1', [sundayStore]), '2026-12-08');
     await db.query('delete from store_orders where id in ($1,$2)', [mondayStore, sundayStore]);
 
-    const postpone = (lots, issues, store, reason = 'Item não encontrado na embalagem', responsible = 'Maria Estoque') =>
-      db.query('select postpone_report_items($1::uuid[],$2::uuid[],$3::uuid[],$4,$5) result',
-        [lots, issues, store, reason, responsible]);
+    const postpone = (lots, issues, store, reason = 'Item não encontrado na embalagem', responsible = 'Maria Estoque', requestId = null) =>
+      db.query('select postpone_report_items($1::uuid[],$2::uuid[],$3::uuid[],$4,$5,$6::uuid) result',
+        [lots, issues, store, reason, responsible, requestId]);
 
     await db.exec("set role authenticated; select set_config('test.staff','false',false)");
     await assert.rejects(postpone([lotLinked], [], []), /Acesso negado/);
@@ -133,8 +140,10 @@ test('relatório adia itens vinculados e sem vínculo, multi-cliente e multi-tip
     assert.equal(Number(await scalar('select count(*) from report_shipment_postponements')), 0);
     await db.exec('set role authenticated');
 
+    const requestId = id();
     const result = (await postpone(
       [lotLinked, lotFree], [raffle, envelope, replacement], [storeLinked, storeFree],
+      'Item não encontrado na embalagem', 'Maria Estoque', requestId,
     )).rows[0].result;
     assert.equal(result.postponed, 7);
     assert.equal(result.linked, 4); // lote, rifa, pacotinho e loja vinculados
@@ -194,6 +203,18 @@ test('relatório adia itens vinculados e sem vínculo, multi-cliente e multi-tip
     assert.equal(audit.filter(a => a.f === FROM && a.t === TO).length, 7);
     assert.equal(audit.filter(a => a.previous_shipment_code).length, 4);
     assert.equal(new Set(audit.map(a => a.customer_id)).size, 2);
+
+    // Repetir a mesma solicitação não adia de novo nem duplica auditoria.
+    await db.exec("set role authenticated");
+    const repeated = (await postpone(
+      [lotLinked, lotFree], [raffle, envelope, replacement], [storeLinked, storeFree],
+      'Item não encontrado na embalagem', 'Maria Estoque', requestId,
+    )).rows[0].result;
+    assert.equal(repeated.postponed, 7);
+    assert.equal(repeated.linked, 4);
+    await db.exec('reset role');
+    assert.equal(Number(await scalar('select count(*) from report_shipment_postponements')), 7);
+    assert.equal(await scalar('select shipping_date::text from lots where id=$1', [lotLinked]), TO);
 
     // Loja adiada não entra em etiqueta anterior ao próximo envio.
     await db.exec('set role service_role');

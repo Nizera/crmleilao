@@ -75,6 +75,7 @@ function movementLabel(movedAt?: string | null, dispatched = false): string {
 type Props = {
   initialDate: string;
   initialReport: SeparationReport;
+  readOnly?: boolean;
 };
 
 type MoveConfirmation = {
@@ -88,7 +89,7 @@ type MoveConfirmation = {
   };
 };
 
-export function SeparationReportView({ initialDate, initialReport }: Props) {
+export function SeparationReportView({ initialDate, initialReport, readOnly = false }: Props) {
   const [storeDeclared,setStoreDeclared]=useState<Record<string,string>>({});
   const [date, setDate] = useState(initialDate);
   const [specificDate, setSpecificDate] = useState(initialDate === ALL ? spDayOf(new Date().toISOString()) : initialDate);
@@ -99,6 +100,8 @@ export function SeparationReportView({ initialDate, initialReport }: Props) {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [moveConfirmation, setMoveConfirmation] = useState<MoveConfirmation | null>(null);
   const [postponeOpen, setPostponeOpen] = useState(false);
+  const [postponeIds, setPostponeIds] = useState<string[]>([]);
+  const [postponeRequestId, setPostponeRequestId] = useState<string | null>(null);
   const [postponeReason, setPostponeReason] = useState("");
   const [postponeResponsible, setPostponeResponsible] = useState("");
   const [postponeError, setPostponeError] = useState<string | null>(null);
@@ -108,7 +111,9 @@ export function SeparationReportView({ initialDate, initialReport }: Props) {
   const [isPending, startTransition] = useTransition();
   const busy = useRef(false);
   const moveConfirming = useRef(false);
-  useEffect(() => { busy.current = isPending || moveConfirmation !== null || postponeOpen; }, [isPending, moveConfirmation, postponeOpen]);
+  const postponeConfirming = useRef(false);
+  const idleErrorShown = useRef(false);
+  useEffect(() => { busy.current = isPending || moveConfirmation !== null || postponeOpen || selectedIds.length > 0; }, [isPending, moveConfirmation, postponeOpen, selectedIds.length]);
 
   // A report left open by SAC must reload movements saved by another operator.
   useEffect(() => {
@@ -121,8 +126,8 @@ export function SeparationReportView({ initialDate, initialReport }: Props) {
         try {
           const result = await getSeparationReportAction(date);
           if (disposed) return;
-          if (result.ok) { setReport(result.data); setSelectedIds([]); }
-          else toast.error(result.error);
+          if (result.ok) { setReport(result.data); idleErrorShown.current = false; }
+          else if (!idleErrorShown.current) { idleErrorShown.current = true; toast.error(result.error); }
         } catch {
           // A suspended phone, failed request or old deployment must not unmount the report.
           // Keep current data and let the next focus/interval retry this read-only operation.
@@ -182,31 +187,35 @@ export function SeparationReportView({ initialDate, initialReport }: Props) {
   ]);
   const postponableIds = new Set(postponableItems.map(item => item.key));
   const selectedPostponableIds = selectedIds.filter(id => postponableIds.has(id));
-  const selectedPostponableItems = postponableItems.filter(item => selectedPostponableIds.includes(item.key));
+  const selectedPostponableItems = postponableItems.filter(item => (postponeOpen ? postponeIds : selectedPostponableIds).includes(item.key));
   const linkedSelectedItems = selectedPostponableItems.filter(item => item.shipmentStatus === "pending" || item.shipmentStatus === "released");
 
   const changeDate = (value: string) => {
     if (!value) return;
-    setSelectedIds([]);
     startTransition(async () => {
+      try {
       const result = await getSeparationReportAction(value);
       if (!result.ok) {
         toast.error(result.error);
         return;
       }
+      setSelectedIds([]);
       setDate(value);
       if (value !== ALL) setSpecificDate(value);
       setReport(result.data);
+      } catch { toast.error("Não foi possível carregar o relatório. Tente novamente."); }
     });
   };
 
   const refreshMovement = (value: ReportMovementFilter = movementFilter) => {
-    setSelectedIds([]);
     startTransition(async () => {
-      const result = await getSeparationReportAction(date);
-      if (!result.ok) { toast.error(result.error); return; }
-      setReport(result.data);
-      setMovementFilter(value);
+      try {
+        const result = await getSeparationReportAction(date);
+        if (!result.ok) { toast.error(result.error); return; }
+        setSelectedIds([]);
+        setReport(result.data);
+        setMovementFilter(value);
+      } catch { toast.error("Não foi possível atualizar o relatório. Tente novamente."); }
     });
   };
 
@@ -227,7 +236,13 @@ export function SeparationReportView({ initialDate, initialReport }: Props) {
           form.set("status", confirmation.store.status);
           form.set("declared_value", confirmation.store.declaredValue);
           const result = await handleStoreOrderAction(form);
-          if (!result.ok) { toast.error(result.error); return; }
+          if (!result.ok) {
+            toast.error(result.error);
+            setMoveConfirmation(null);
+            const refreshed = await getSeparationReportAction(date);
+            if (refreshed.ok) { setReport(refreshed.data); setSelectedIds([]); }
+            return;
+          }
           setMoveConfirmation(null);
           const refreshed = await getSeparationReportAction(date);
           if (refreshed.ok) setReport(refreshed.data); else toast.error(refreshed.error);
@@ -239,6 +254,7 @@ export function SeparationReportView({ initialDate, initialReport }: Props) {
         const result = await moveReportItemsToBoxesAction({ lotIds: ids.filter(id => !id.startsWith("issue:")), issueIds: ids.filter(id => id.startsWith("issue:")).map(id => id.slice(6)) });
         if (!result.ok) {
           toast.error(result.error);
+          setMoveConfirmation(null);
           const refreshed = await getSeparationReportAction(date);
           if (refreshed.ok) { setReport(refreshed.data); setSelectedIds([]); }
           return;
@@ -249,6 +265,9 @@ export function SeparationReportView({ initialDate, initialReport }: Props) {
         const refreshed = await getSeparationReportAction(date);
         if (refreshed.ok) setReport(refreshed.data);
         else toast.error(refreshed.error);
+      } catch {
+        toast.error("Não foi possível confirmar a movimentação. Atualize o relatório antes de repetir.");
+        setMoveConfirmation(null);
       } finally {
         moveConfirming.current = false;
       }
@@ -259,18 +278,22 @@ export function SeparationReportView({ initialDate, initialReport }: Props) {
     event.preventDefault();
     const reason = postponeReason.trim();
     const responsible = postponeResponsible.trim();
-    if (reason.length < 3) { setPostponeError("Informe o motivo do adiamento."); return; }
-    if (responsible.length < 2) { setPostponeError("Informe o nome do responsável."); return; }
-    const ids = [...selectedPostponableIds];
+    if ([...reason].length < 3 || [...reason].length > 500) { setPostponeError("Informe o motivo do adiamento."); return; }
+    if ([...responsible].length < 2 || [...responsible].length > 120) { setPostponeError("Informe o nome do responsável."); return; }
+    const ids = [...postponeIds];
     if (!ids.length || ids.length > 100) { setPostponeError("Selecione de 1 a 100 itens para adiar."); return; }
+    if (isPending || postponeConfirming.current) return;
+    postponeConfirming.current = true;
     setPostponeError(null);
     startTransition(async () => {
+      try {
       const result = await postponeReportItemsAction({
         lotIds: ids.filter(id => !id.startsWith("issue:") && !id.startsWith("store:")),
         issueIds: ids.filter(id => id.startsWith("issue:")).map(id => id.slice(6)),
         storeIds: ids.filter(id => id.startsWith("store:")).map(id => id.slice(6)),
         reason,
         responsible,
+        requestId: postponeRequestId ?? undefined,
       });
       if (!result.ok) { setPostponeError(result.error); return; }
       toast.success(`${result.data.postponed} item(ns) adiado(s) para o próximo envio${result.data.linked ? `; ${result.data.linked} desvinculado(s) da etiqueta atual` : ""}.`);
@@ -281,6 +304,11 @@ export function SeparationReportView({ initialDate, initialReport }: Props) {
       const refreshed = await getSeparationReportAction(date);
       if (refreshed.ok) setReport(refreshed.data);
       else toast.error(refreshed.error);
+      } catch {
+        toast.error("Não foi possível confirmar o adiamento. Atualize o relatório antes de repetir.");
+      } finally {
+        postponeConfirming.current = false;
+      }
     });
   };
 
@@ -371,14 +399,14 @@ export function SeparationReportView({ initialDate, initialReport }: Props) {
             Resumo geral da data: {report.totals.excludedCustomers} cliente(s) sem itens elegíveis por pagamento ou frete pendente. Reposições gratuitas continuam disponíveis para conferência.
           </p>
         )}
-        {moveIds.size > 0 && <Button type="button" variant="outline" disabled={isPending} className="mb-1" onClick={() => { setSelectedIds([...moveIds].slice(0,100)); if (moveIds.size > 100) toast.info("Selecionados os primeiros 100 itens movimentáveis. Movimente este grupo antes dos demais."); }}>Selecionar itens movimentáveis</Button>}
+        {!readOnly && moveIds.size > 0 && <Button type="button" variant="outline" disabled={isPending} className="mb-1" onClick={() => { setSelectedIds([...moveIds].slice(0,100)); if (moveIds.size > 100) toast.info("Selecionados os primeiros 100 itens movimentáveis. Movimente este grupo antes dos demais."); }}>Selecionar itens movimentáveis</Button>}
         {selectedIds.length > 0 && <Button type="button" variant="ghost" disabled={isPending} className="mb-1" onClick={() => setSelectedIds([])}>Limpar seleção</Button>}
         {Math.max(selectedMoveIds.length, selectedPostponableIds.length) > 100 && <p role="alert" className="text-xs text-destructive">Selecione no máximo 100 itens por operação.</p>}
-        {(selectedMoveIds.length > 0 || selectedPostponableIds.length > 0) && (
+        {!readOnly && (selectedMoveIds.length > 0 || selectedPostponableIds.length > 0) && (
           <div className="flex w-full flex-col gap-3 rounded-md border bg-muted/30 p-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex flex-col items-start gap-1">
               {selectedPostponableIds.length > 0 && (
-                <Button type="button" variant="outline" onClick={() => { setPostponeError(null); setPostponeOpen(true); }} disabled={isPending || selectedPostponableIds.length > 100} className="border-amber-500/70 bg-amber-500/10 text-amber-900 hover:bg-amber-500/20 dark:text-amber-100">
+                <Button type="button" variant="outline" onClick={() => { setPostponeError(null); setPostponeIds([...selectedPostponableIds]); setPostponeRequestId(crypto.randomUUID()); setPostponeOpen(true); }} disabled={isPending || selectedPostponableIds.length > 100} className="border-amber-500/70 bg-amber-500/10 text-amber-900 hover:bg-amber-500/20 dark:text-amber-100">
                   <CalendarClock /> Adiar envio ({selectedPostponableIds.length})
                 </Button>
               )}
@@ -429,6 +457,7 @@ export function SeparationReportView({ initialDate, initialReport }: Props) {
             {customers.length} {customers.length === 1 ? "cliente" : "clientes"}{" "}
             · {lotsCount} {lotsCount === 1 ? "lote" : "lotes"}
             {" · "}{customers.reduce((sum, customer) => sum + customer.logisticsPending.length, 0)} pendência(s)
+            {" · "}{customers.reduce((sum, customer) => sum + (customer.storeOrders?.length ?? 0), 0)} pedido(s) da loja
           </p>
         </header>
 
@@ -460,7 +489,7 @@ export function SeparationReportView({ initialDate, initialReport }: Props) {
 
                 {customer.hasPendingPayment && <p className="mb-3 rounded-md border border-amber-500/40 bg-amber-50 p-3 text-xs font-medium text-amber-950 dark:bg-amber-950/20 dark:text-amber-200 print:bg-transparent print:text-black">Cliente com pagamentos pendentes para este envio. Os lotes pagos continuam visíveis para separação; os pendentes não estão nesta lista. Confira antes de enviar.</p>}
                 {customer.storeOrders.map(order => <div key={order.id} className="mb-3 rounded-md border border-ouro/40 p-3 break-inside-avoid">
-                  <p className="flex items-center gap-2 text-sm font-semibold">{!order.dispatched && order.fulfillment_status !== "fulfilled" && <input type="checkbox" aria-label={`Selecionar pedido da loja ${order.code} para adiar envio`} checked={selectedIds.includes(`store:${order.id}`)} disabled={isPending} onChange={event => setSelectedIds(current => event.target.checked ? [...new Set([...current, `store:${order.id}`])] : current.filter(id => id !== `store:${order.id}`))} className="size-4 shrink-0 print:hidden" />}Loja · {order.code} {"· " + movementLabel(order.boxed_at, order.dispatched)}{order.shipmentCode ? ` · Envio ${order.shipmentCode}` : ""}</p>
+                  <p className="flex items-center gap-2 text-sm font-semibold">{!readOnly && !order.dispatched && order.fulfillment_status !== "fulfilled" && <input type="checkbox" aria-label={`Selecionar pedido da loja ${order.code} para adiar envio`} checked={selectedIds.includes(`store:${order.id}`)} disabled={isPending} onChange={event => setSelectedIds(current => event.target.checked ? [...new Set([...current, `store:${order.id}`])] : current.filter(id => id !== `store:${order.id}`))} className="size-4 shrink-0 print:hidden" />}Loja · {order.code} {"· " + movementLabel(order.boxed_at, order.dispatched)}{order.shipmentCode ? ` · Envio ${order.shipmentCode}` : ""}</p>
                   {date === ALL && <p className="mt-1 text-xs text-muted-foreground">{shippingLabel(order.shippingDate)}</p>}
                   <ul className="mt-2 grid gap-1 text-xs">{order.items.filter(item=>item.delivery_kind==='physical').map((item,index)=><li key={index}>{item.quantity}× {item.name}</li>)}</ul>
                   {order.shipping_declared_value ? (
@@ -470,7 +499,7 @@ export function SeparationReportView({ initialDate, initialReport }: Props) {
                       <input type="number" min="0.01" max="100000" step="0.01" value={storeDeclared[order.id]??''} onChange={event=>setStoreDeclared(values=>({...values,[order.id]:event.target.value}))} className="h-9 max-w-sm rounded-md border bg-background px-2"/>
                     </label>
                   )}
-                  {!order.dispatched && !order.boxed_at && <Button size="sm" variant="outline" disabled={isPending} className="mt-3 print:hidden" onClick={() => openMoveConfirmation({
+                  {!readOnly && !order.dispatched && !order.boxed_at && <Button size="sm" variant="outline" disabled={isPending} className="mt-3 print:hidden" onClick={() => openMoveConfirmation({
                     ids: [],
                     description: order.fulfillment_status === "awaiting" ? "1 pedido da loja terá a separação iniciada." : "1 pedido da loja será colocado na caixa do cliente.",
                     store: {
@@ -481,12 +510,12 @@ export function SeparationReportView({ initialDate, initialReport }: Props) {
                   })}>{order.fulfillment_status==='awaiting'?'Iniciar separação':'Colocar na caixa do cliente'}</Button>}
                 </div>)}
                 {customer.logisticsPending.map(issue => <div key={issue.id} className="mb-3 rounded-md border border-amber-500/40 p-3 break-inside-avoid">
-                  <p className="flex items-center gap-2 text-sm font-semibold">{!issue.dispatched && <input type="checkbox" aria-label={`Selecionar ${issue.source_kind === "raffle" ? "prêmio" : issue.source_kind === "envelope" ? "pacotinho" : "pendência"} ${issue.code} para movimentação ou adiamento`} checked={selectedIds.includes(`issue:${issue.id}`)} disabled={isPending} onChange={event => setSelectedIds(current => event.target.checked ? [...new Set([...current, `issue:${issue.id}`])] : current.filter(id => id !== `issue:${issue.id}`))} className="size-4 shrink-0 print:hidden" />}{issue.source_kind === "raffle" ? "Prêmio de rifa" : issue.source_kind === "envelope" ? "Pacotinho" : "Pendência logística — sem cobrança"} · {issue.code}</p>
+                  <p className="flex items-center gap-2 text-sm font-semibold">{!readOnly && !issue.dispatched && <input type="checkbox" aria-label={`Selecionar ${issue.source_kind === "raffle" ? "prêmio" : issue.source_kind === "envelope" ? "pacotinho" : "pendência"} ${issue.code} para movimentação ou adiamento`} checked={selectedIds.includes(`issue:${issue.id}`)} disabled={isPending} onChange={event => setSelectedIds(current => event.target.checked ? [...new Set([...current, `issue:${issue.id}`])] : current.filter(id => id !== `issue:${issue.id}`))} className="size-4 shrink-0 print:hidden" />}{issue.source_kind === "raffle" ? "Prêmio de rifa" : issue.source_kind === "envelope" ? "Pacotinho" : "Pendência logística — sem cobrança"} · {issue.code}</p>
                   {date === ALL && <p className="mt-1 text-xs text-muted-foreground">{shippingLabel(issue.shippingDate)}</p>}
                   <p className="mt-1 break-words text-sm">{issue.quantity} × {issue.title}</p>
                   <p className="mt-1 whitespace-pre-wrap break-words text-xs">Motivo: {issue.reason}</p>
                   <p className="mt-1 text-xs">{movementLabel(issue.moved_at, issue.dispatched)}{issue.shipmentCode ? ` · Envio ${issue.shipmentCode}` : ""}</p>
-                  {!issue.moved_at && !issue.dispatched && (issue.moveBlockedReason
+                  {!readOnly && !issue.moved_at && !issue.dispatched && (issue.moveBlockedReason
                     ? <p role="alert" className="mt-2 rounded-md border border-amber-500/50 bg-amber-500/10 p-2 text-xs text-amber-950 print:hidden dark:text-amber-100">{issue.moveBlockedReason} O item continua selecionável para Adiar envio.</p>
                     : <Button variant="outline" size="sm" className="mt-2 print:hidden" disabled={isPending} onClick={() => openMoveConfirmation({ ids: [`issue:${issue.id}`], description: "1 item será movimentado para a caixa/separação." })}>Colocar na caixa do cliente</Button>)}
                 </div>)}
@@ -497,7 +526,7 @@ export function SeparationReportView({ initialDate, initialReport }: Props) {
                   >
                     <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 bg-muted/40 px-3 py-1.5 print:bg-transparent">
                       <p className="flex min-w-0 flex-1 items-center gap-2 break-words text-sm">
-                        {lot.status === "paid" && !lot.dispatched && (
+                        {!readOnly && lot.status === "paid" && !lot.dispatched && (
                           <input type="checkbox" aria-label={`Selecionar lote ${lot.code} para movimentação ou adiamento`} checked={selectedIds.includes(lot.id)} disabled={isPending} onChange={(event) => setSelectedIds((current) => event.target.checked ? [...new Set([...current, lot.id])] : current.filter((id) => id !== lot.id))} className="size-4 shrink-0 print:hidden" />
                         )}
                         {(lot.movedAt || lot.dispatched) && (
@@ -547,6 +576,7 @@ export function SeparationReportView({ initialDate, initialReport }: Props) {
                   {customer.lots.length}{" "}
                   {customer.lots.length === 1 ? "lote" : "lotes"}
                   {" · "}{customer.logisticsPending.length} pendência(s)
+                  {" · "}{(customer.storeOrders?.length ?? 0)} pedido(s) da loja
                 </p>
               </section>
             );

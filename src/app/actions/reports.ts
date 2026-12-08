@@ -9,17 +9,20 @@ import {
   type SeparationReport,
 } from "@/lib/reports-server";
 import { rethrowIfRedirect, type ActionResult } from "@/lib/result";
+import { isIsoDay } from "@/lib/dates";
 
 const failure = (error: string): ActionResult<never> => ({ ok: false, error });
 
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 export async function moveReportItemsToBoxesAction(input: unknown): Promise<ActionResult<{ moved: number }>> {
   try {
     const { profile } = await requireAdmin();
     if (profile.role === "viewer") return failure("Seu perfil é somente leitura.");
-    const ids = z.array(z.uuid()).max(100).refine(values => values.length === new Set(values).size);
-    const parsed = z.object({ lotIds: ids, issueIds: ids }).refine(value => value.lotIds.length + value.issueIds.length >= 1 && value.lotIds.length + value.issueIds.length <= 100).safeParse(input);
+    const ids = z.array(z.uuid("Selecione itens válidos para movimentar.")).max(100, "Selecione no máximo 100 itens.").refine(values => values.length === new Set(values).size, "A seleção contém itens duplicados.");
+    const parsed = z.object({ lotIds: ids, issueIds: ids }).refine(value => {
+      const all = [...value.lotIds, ...value.issueIds];
+      return all.length >= 1 && all.length <= 100 && all.length === new Set(all).size;
+    }, "Selecione de 1 a 100 itens diferentes para movimentar.").safeParse(input);
     if (!parsed.success) return failure("Selecione de 1 a 100 itens diferentes para movimentar.");
     const { data, error } = await (await createClient()).rpc("move_report_items_to_boxes", { p_lot_ids: parsed.data.lotIds, p_issue_ids: parsed.data.issueIds });
     if (error?.code === "PGRST202") return failure("A movimentação de prêmios em lote precisa da atualização 0089 no banco.");
@@ -38,17 +41,18 @@ export async function postponeReportItemsAction(input: unknown): Promise<ActionR
   try {
     const { profile } = await requireAdmin();
     if (profile.role === "viewer") return failure("Seu perfil é somente leitura.");
-    const ids = z.array(z.uuid()).max(100).refine(values => values.length === new Set(values).size);
+    const ids = z.array(z.uuid("Selecione itens válidos para adiar.")).max(100, "Selecione no máximo 100 itens.").refine(values => values.length === new Set(values).size, "A seleção contém itens duplicados.");
     const parsed = z.object({
       lotIds: ids,
       issueIds: ids,
       storeIds: ids,
-      reason: z.string().trim().min(3, "Informe o motivo do adiamento.").max(500),
-      responsible: z.string().trim().min(2, "Informe o nome do responsável.").max(120),
+      reason: z.string().trim().refine(value => [...value].length >= 3 && [...value].length <= 500, "Informe o motivo do adiamento com 3 a 500 caracteres."),
+      responsible: z.string().trim().refine(value => [...value].length >= 2 && [...value].length <= 120, "Informe o nome do responsável com 2 a 120 caracteres."),
+      requestId: z.uuid("Solicitação de adiamento inválida. Atualize o relatório.").optional(),
     }).refine(value => {
-      const total = value.lotIds.length + value.issueIds.length + value.storeIds.length;
-      return total >= 1 && total <= 100;
-    }).safeParse(input);
+      const all = [...value.lotIds, ...value.issueIds, ...value.storeIds];
+      return all.length >= 1 && all.length <= 100 && all.length === new Set(all).size;
+    }, "Selecione de 1 a 100 itens diferentes para adiar.").safeParse(input);
     if (!parsed.success) {
       return failure(parsed.error.issues[0]?.message ?? "Confira a seleção, o motivo e o responsável.");
     }
@@ -58,9 +62,10 @@ export async function postponeReportItemsAction(input: unknown): Promise<ActionR
       p_store_ids: parsed.data.storeIds,
       p_reason: parsed.data.reason,
       p_responsible: parsed.data.responsible,
+      p_request_id: parsed.data.requestId ?? null,
     });
     if (error?.code === "PGRST202") return failure("O adiamento pelo relatório precisa da atualização do banco. Nenhum item foi alterado.");
-    if (error) return failure(error.code === "P0001" ? error.message : "Não foi possível adiar a seleção. Nenhum item foi alterado.");
+    if (error) return failure(error.code === "P0001" || error.code === "42501" ? error.message : "Não foi possível adiar a seleção. Nenhum item foi alterado.");
     for (const path of ["/admin/relatorios", "/admin/envios", "/admin/lotes", "/admin/pendencias", "/admin/rifa/premios", "/admin/fidelidade/resgates", "/painel"]) revalidatePath(path, "layout");
     return { ok: true, data: { postponed: Number(data.postponed), linked: Number(data.linked) } };
   } catch (error) { rethrowIfRedirect(error); return failure("Não foi possível adiar a seleção. Atualize o relatório e tente novamente."); }
@@ -72,13 +77,11 @@ export async function getSeparationReportAction(
 ): Promise<ActionResult<SeparationReport>> {
   try {
     await requireAdmin();
-    if (shippingDate !== "all" && !ISO_DATE.test(shippingDate)) return failure("Data inválida.");
+    if (shippingDate !== "all" && !isIsoDay(shippingDate)) return failure("Data inválida.");
     return { ok: true, data: await getSeparationReport(shippingDate) };
   } catch (error) {
     rethrowIfRedirect(error);
-    return failure(
-      error instanceof Error ? error.message : "Falha ao gerar o relatório.",
-    );
+    return failure("Falha ao gerar o relatório. Atualize a tela e tente novamente.");
   }
 }
 
@@ -99,13 +102,13 @@ export async function moveLotsToCustomerBoxesAction(
     const { data, error } = await supabase.rpc("move_lots_to_customer_boxes", {
       p_lot_ids: ids,
     });
-    if (error) return failure(`Falha ao movimentar lotes: ${error.message}`);
+    if (error) return failure(error.code === "P0001" || error.code === "42501" ? error.message : "Não foi possível movimentar os lotes. Nenhum item foi alterado.");
     revalidatePath("/admin/relatorios");
     revalidatePath("/admin/estoque");
     revalidatePath("/admin/lotes");
     return { ok: true, data: { moved: Number(data) } };
   } catch (error) {
     rethrowIfRedirect(error);
-    return failure(error instanceof Error ? error.message : "Falha ao movimentar lotes.");
+    return failure("Não foi possível movimentar os lotes.");
   }
 }
