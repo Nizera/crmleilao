@@ -69,6 +69,14 @@ test('relatório adia itens vinculados e sem vínculo, multi-cliente e multi-tip
     const bugfix = await readFile('supabase/migrations/20261207210000_report_dashboard_bugfix.sql', 'utf8');
     await db.exec(bugfix);
     await db.exec(bugfix); // idempotente
+    await db.exec(`alter table envelope_orders add column customer_id uuid;
+      alter table envelope_units add column customer_id uuid;
+      alter table raffle_orders add column customer_id uuid;
+      alter table raffle_awards add column customer_id uuid;`);
+    await db.exec('create function reconcile_lot_items(uuid,jsonb,boolean) returns void language sql as $$select$$');
+    const hardening = await readFile('supabase/migrations/20261207211000_report_movement_hardening.sql', 'utf8');
+    await db.exec(hardening);
+    await db.exec(hardening); // idempotente
 
     await db.query('insert into customers values ($1), ($2)', [c1, c2]);
     const snapshot1 = JSON.stringify({
@@ -215,6 +223,20 @@ test('relatório adia itens vinculados e sem vínculo, multi-cliente e multi-tip
     await db.exec('reset role');
     assert.equal(Number(await scalar('select count(*) from report_shipment_postponements')), 7);
     assert.equal(await scalar('select shipping_date::text from lots where id=$1', [lotLinked]), TO);
+
+    // Adiar nunca antecipa: item com data posterior à etiqueta vai para
+    // depois da própria data; snapshot malformado não derruba o adiamento.
+    await db.query("update lots set shipping_date='2099-12-01' where id=$1", [lotNeighbor]);
+    await db.query(`update shipments set content_snapshot=$2::jsonb where id=$1`,
+      [ship1, JSON.stringify({ lots: [{ id: lotNeighbor }, { id: 'bad' }, { name: 'sem id' }], logistics: [], store: [], declared_value: 45 })]);
+    await db.exec("set role authenticated");
+    const anticipated = (await postpone([lotNeighbor], [], [],
+      'Item não encontrado na embalagem', 'Maria Estoque', id())).rows[0].result;
+    assert.equal(anticipated.items[0].from_day, '2099-12-01');
+    assert.equal(anticipated.items[0].to_day, '2099-12-08');
+    await db.exec('reset role');
+    const snapshotAfter = await scalar('select content_snapshot from shipments where id=$1', [ship1]);
+    assert.deepEqual(snapshotAfter.lots, [{ id: 'bad' }, { name: 'sem id' }]);
 
     // Loja adiada não entra em etiqueta anterior ao próximo envio.
     await db.exec('set role service_role');

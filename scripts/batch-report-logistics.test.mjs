@@ -60,6 +60,15 @@ test('relatório movimenta lotes, prêmios e reposições atomicamente sem pedir
   create function next_shipping_date(date) returns date language sql immutable as $$select $1+7$$;
   create function shipping_date_for_received_date(date) returns date language sql immutable as $$select $1+7$$;`);
  await db.exec(await sql('20261207210000_report_dashboard_bugfix.sql'));
+ await db.exec(`alter table envelope_orders add column customer_id uuid;
+  alter table envelope_units add column customer_id uuid;
+  alter table raffle_orders add column customer_id uuid;
+  alter table raffle_awards add column customer_id uuid;`);
+ await db.query('update envelope_orders set customer_id=$1',[c]);
+ await db.query('update envelope_units set customer_id=$1',[c]);
+ await db.query('update raffle_orders set customer_id=$1',[c]);
+ await db.query('update raffle_awards set customer_id=$1',[c]);
+ await db.exec(await sql('20261207211000_report_movement_hardening.sql'));
  assert.equal(await scalar('select source_kind from logistics_pending where id=$1',[sorteio]),'replacement','sorteio sem compra é reclassificado sem cobrança');
  await db.exec('set role authenticated');
  assert.deepEqual((await move([b],[envPaid,sorteio])).rows[0].result,{lots:1,logistics:2,moved:3});
@@ -73,12 +82,35 @@ test('relatório movimenta lotes, prêmios e reposições atomicamente sem pedir
  await db.query(`insert into logistics_pending(id,customer_id,code,title,reason,source_kind,shipping_declared_value,shipment_id) values
   ($1,$3,'PEN-CANCELADA','Figurinha','Pacotinho pago','envelope',59.90,$4),
   ($2,$3,'PEN-OUTRO','Figurinha','Pacotinho pago','envelope',59.90,$5)`,[envCancelled,envOther,c,cancelledShipment,otherShipment]);
- await db.query('insert into envelope_units(logistics_id,order_id)values($1,$3),($2,$3)',[envCancelled,envOther,envOrder]);
+ await db.query('insert into envelope_units(logistics_id,order_id,customer_id)values($1,$3,$4),($2,$3,$4)',[envCancelled,envOther,envOrder,c]);
  await db.exec('set role authenticated');
  await assert.rejects(move([],[envCancelled]),/situação da etiqueta/);
  await assert.rejects(move([],[envOther]),/situação da etiqueta/);
  assert.equal(await scalar('select moved_at from logistics_pending where id=$1',[envCancelled]),null);
  assert.equal(await scalar('select moved_at from logistics_pending where id=$1',[envOther]),null);
+ await db.exec('reset role');
+ const lotPosted=id(),lotCancelled=id(),lotOther=id(),lotShipped=id(),lotRetry=id();
+ const shipPosted2=id(),shipCancelled2=id(),shipOther2=id();
+ await db.query("insert into shipments(id,customer_id,status)values($1,$4,'posted'),($2,$4,'cancelled'),($3,$5,'released')",[shipPosted2,shipCancelled2,shipOther2,c,otherCustomer]);
+ await db.query("insert into lots(id,customer_id,status)values($1,$5,'paid'),($2,$5,'paid'),($3,$5,'paid'),($4,$5,'paid')",[lotPosted,lotCancelled,lotOther,lotShipped,c]);
+ await db.query('update lots set shipped_at=now() where id=$1',[lotShipped]);
+ await db.query('insert into shipment_lots values($1,$2),($3,$4),($5,$6)',[shipPosted2,lotPosted,shipCancelled2,lotCancelled,shipOther2,lotOther]);
+ await db.query("insert into lots(id,customer_id,status)values($1,$2,'paid')",[lotRetry,c]);
+ await db.exec('set role authenticated');
+ for(const badLot of [lotPosted,lotCancelled,lotOther,lotShipped]){
+   await assert.rejects(move([badLot],[]),/não está disponível/);
+   assert.equal(await scalar('select moved_at from lots where id=$1',[badLot]),null);
+ }
+ assert.equal((await move([a,lotRetry],[])).rows[0].result.moved,1,'retry com lote já movimentado não bloqueia vizinho');
+ await db.exec('reset role');
+ const envWrongOwner=id(),wrongOrder=id();
+ await db.query("insert into envelope_orders(id,status,customer_id)values($1,'paid',$2)",[wrongOrder,otherCustomer]);
+ await db.query(`insert into logistics_pending(id,customer_id,code,title,reason,source_kind,shipping_declared_value)
+  values($1,$2,'PEN-DONO','Figurinha','Pacotinho pago','envelope',59.90)`,[envWrongOwner,c]);
+ await db.query('insert into envelope_units(logistics_id,order_id,customer_id)values($1,$2,$3)',[envWrongOwner,wrongOrder,otherCustomer]);
+ await db.exec('set role authenticated');
+ await assert.rejects(move([],[envWrongOwner]),/compra paga vinculada/);
+ assert.equal(await scalar('select moved_at from logistics_pending where id=$1',[envWrongOwner]),null);
  await db.exec('reset role;set role anon');await assert.rejects(move([],[p]),/permission denied/);
  }finally{await db.close();}
 });
