@@ -43,11 +43,31 @@ test('SQL: crédito de frete amarrado à data do envio', async () => {
       create table lots(id uuid primary key default gen_random_uuid(), customer_id uuid,
         status text, shipping_date date, auction_date date, arremate_value numeric default 0,
         voucher_amount numeric default 0, charge_id uuid, created_at timestamptz default now());
+      create table customers(id uuid primary key, name text);
+      create schema auth;
+      create function auth.uid() returns uuid language sql stable set search_path='' as $$
+        select nullif(current_setting('test.actor',true),'')::uuid $$;
+      create function public.has_staff_write() returns boolean
+        language sql stable set search_path='' as $$
+          select coalesce(current_setting('test.staff',true),'true')='true' $$;
       create table charges(id uuid primary key default gen_random_uuid(), customer_id uuid,
-        code text default 'P-FIXTURE', status text, freight_amount numeric default 0,
-        freight_period date, paid_at timestamptz, created_at timestamptz default now());
+        code text default 'P-FIXTURE', status text, amount numeric default 0,
+        freight_amount numeric default 0, freight_period date,
+        external_reference text unique, description text, created_by uuid,
+        paid_at timestamptz, created_at timestamptz default now());
       create table charge_freight_items(charge_id uuid, customer_id uuid, freight_period date,
         freight_amount numeric, first_lot_id uuid, status text);
+      create function public.sync_charge_freight_items() returns trigger
+        language plpgsql security definer set search_path='' as $$
+        begin
+          if new.freight_amount>0 then
+            insert into public.charge_freight_items(charge_id,customer_id,freight_period,freight_amount,status)
+            values(new.id,new.customer_id,new.freight_period,new.freight_amount,new.status);
+          end if;
+          return new;
+        end $$;
+      create trigger sync_charge_freights_insert after insert on charges
+        for each row execute function public.sync_charge_freight_items();
       create table store_orders(id uuid primary key default gen_random_uuid(), customer_id uuid,
         code text default 'S-FIXTURE', payment_status text, fulfillment_status text default 'awaiting',
         freight_amount numeric default 0,
@@ -193,11 +213,117 @@ test('SQL: crédito de frete amarrado à data do envio', async () => {
         [order, repairCustomer, id(), c.kind, c.status, '2026-12-08', c.shipment ?? null, c.created]);
     }
 
+    // --- Francisco: recibo externo do envio de 08/12 criado pela fórmula
+    // antiga (período 08/12), ainda não consumido.
+    const francisco = id(), franciscoReceipt = id();
+    await db.query("insert into customers(id,name) values($1,'Francisco Fixture')", [francisco]);
+    await db.query(
+      "insert into lots(id,customer_id,status,shipping_date,auction_date,arremate_value) values($1,$2,'paid','2026-12-08','2026-12-04',100)",
+      [id(), francisco]);
+    await db.query(
+      `insert into charges(id,customer_id,status,amount,freight_amount,freight_period,external_reference,description)
+       values($1,$2,'approved',20,20,'2026-12-08',$3,'Frete pago por fora: confirmado pela equipe')`,
+      [franciscoReceipt, francisco, `manual_freight_${francisco}_2026-12-08`]);
+
+    // Vizinho com recibo antigo já consumido: reparo não reescreve.
+    const externalNeighbor = id(), neighborReceipt = id(), neighborShipment = id();
+    await db.query("insert into customers(id,name) values($1,'Vizinho Fixture')", [externalNeighbor]);
+    await db.query(
+      "insert into lots(id,customer_id,status,shipping_date,auction_date,arremate_value) values($1,$2,'paid','2026-12-08','2026-12-04',100)",
+      [id(), externalNeighbor]);
+    await db.query(
+      `insert into charges(id,customer_id,status,amount,freight_amount,freight_period,external_reference,description)
+       values($1,$2,'approved',20,20,'2026-12-08',$3,'Frete pago por fora: confirmado pela equipe')`,
+      [neighborReceipt, externalNeighbor, `manual_freight_${externalNeighbor}_2026-12-08`]);
+    await db.query(
+      "insert into shipments(id,customer_id,batch_date,status) values($1,$2,'2026-12-08','released')",
+      [neighborShipment, externalNeighbor]);
+    await db.query(
+      'insert into shipment_freight_usage(charge_id,shipment_id,customer_id) values($1,$2,$3)',
+      [neighborReceipt, neighborShipment, externalNeighbor]);
+
+    // Recibo antigo não consumido, com descrição no formato anterior.
+    const externalOld = id(), oldReceipt = id();
+    await db.query("insert into customers(id,name) values($1,'Antigo Fixture')", [externalOld]);
+    await db.query(
+      "insert into lots(id,customer_id,status,shipping_date,auction_date,arremate_value) values($1,$2,'paid','2026-11-10','2026-11-06',100)",
+      [id(), externalOld]);
+    await db.query(
+      `insert into charges(id,customer_id,status,amount,freight_amount,freight_period,external_reference,description)
+       values($1,$2,'approved',20,20,'2026-11-10',$3,'Frete R$20 pago por fora, confirmado pelo administrador')`,
+      [oldReceipt, externalOld, `manual_freight_${externalOld}_2026-11-10`]);
+
     const migration = fs.readFileSync(
       'supabase/migrations/20261207203000_freight_credit_by_shipment_date.sql', 'utf8');
     await db.exec(migration);
     // Idempotente: rodar de novo não muda o reparo nem quebra funções.
     await db.exec(migration);
+    const externalMigration = fs.readFileSync(
+      'supabase/migrations/20261207212000_external_freight_period.sql', 'utf8');
+    await db.exec(externalMigration);
+    await db.exec(externalMigration);
+
+    assert.equal(await scalar('select freight_period::text from charges where id=$1', [franciscoReceipt]),
+      '2026-12-01', 'recibo do Francisco reparado para o período de 01/12');
+    assert.equal(await scalar('select freight_period::text from charge_freight_items where charge_id=$1', [franciscoReceipt]),
+      '2026-12-01', 'item do recibo reparado junto');
+    assert.equal(await scalar('select freight_period::text from charges where id=$1', [neighborReceipt]),
+      '2026-12-08', 'recibo já consumido preservado');
+    assert.equal(await scalar('select freight_period::text from charges where id=$1', [oldReceipt]),
+      '2026-11-03', 'recibo antigo não consumido reparado');
+    await db.query("select public.assert_customer_shipping_ready_for_date($1,'2026-12-08')", [francisco]);
+    assert.equal(
+      await scalar("select public.record_external_freight_payment($1,'2026-12-08','Frete recebido por fora')", [francisco]),
+      franciscoReceipt, 'retry devolve o mesmo recibo');
+    assert.equal(await scalar(
+      "select count(*)::int from charges where customer_id=$1 and external_reference like 'manual_freight_%'",
+      [francisco]), 1, 'retry não duplica recibo');
+
+    // Liberação nova do envio atual grava o período anterior; liberação
+    // do futuro grava o período do futuro e não libera amanhã.
+    const externalCurrent = id(), externalFuture = id();
+    await db.query("insert into customers(id,name) values($1,'Atual Fixture'),($2,'Futuro Fixture')",
+      [externalCurrent, externalFuture]);
+    await db.query(
+      "insert into lots(id,customer_id,status,shipping_date,auction_date,arremate_value) values($1,$2,'paid','2026-12-08','2026-12-04',100),($3,$4,'paid','2026-12-15','2026-12-09',100)",
+      [id(), externalCurrent, id(), externalFuture]);
+    const currentReceipt = await scalar(
+      "select public.record_external_freight_payment($1,'2026-12-08','Frete recebido por fora')",
+      [externalCurrent]);
+    assert.equal(await scalar('select freight_period::text from charges where id=$1', [currentReceipt]), '2026-12-01');
+    const futureReceipt = await scalar(
+      "select public.record_external_freight_payment($1,'2026-12-15','Frete recebido por fora')",
+      [externalFuture]);
+    assert.equal(await scalar('select freight_period::text from charges where id=$1', [futureReceipt]), '2026-12-08');
+    assert.equal(await scalar(
+      "select count(*)::int from public.available_shipment_freight($1,'2026-12-08')", [externalFuture]), 0,
+      'recibo futuro não libera amanhã');
+    assert.equal(await scalar(
+      "select count(*)::int from public.available_shipment_freight($1,'2026-12-15')", [externalFuture]), 1);
+
+    // Pix pendente do envio atual bloqueia liberação externa da mesma data;
+    // Pix do futuro não bloqueia o atual.
+    const externalPending = id();
+    await db.query("insert into customers(id,name) values($1,'Pendente Fixture')", [externalPending]);
+    await db.query(
+      "insert into lots(id,customer_id,status,shipping_date,auction_date,arremate_value) values($1,$2,'paid','2026-12-08','2026-12-04',100)",
+      [id(), externalPending]);
+    await db.query(
+      "insert into charges(customer_id,status,amount,freight_amount,freight_period) values($1,'pending',20,20,'2026-12-08')",
+      [externalPending]);
+    const pendingFutureReceipt = await scalar(
+      "select public.record_external_freight_payment($1,'2026-12-08','Frete recebido por fora')",
+      [externalPending]);
+    assert.ok(pendingFutureReceipt, 'Pix futuro não bloqueia liberação atual');
+    const externalPendingCurrent = id();
+    await db.query("insert into customers(id,name) values($1,'Pendente Atual Fixture')", [externalPendingCurrent]);
+    await db.query(
+      "insert into charges(customer_id,status,amount,freight_amount,freight_period) values($1,'pending',20,20,'2026-12-01')",
+      [externalPendingCurrent]);
+    await assert.rejects(
+      db.query("select public.record_external_freight_payment($1,'2026-12-08','Frete recebido por fora')",
+        [externalPendingCurrent]),
+      /Pix de frete em aberto/);
 
     for (let i = 0; i < repairCases.length; i++) {
       assert.equal(await scalar('select shipping_date::text from envelope_orders where id=$1', [repairIds[i]]),
