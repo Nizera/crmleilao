@@ -62,22 +62,27 @@ export async function syncEnvelopeOrder(order: EnvelopeOrder, signal?: AbortSign
 export async function loadEnvelopePanel(customerId: string): Promise<EnvelopePanelState> {
   const access = await requireEnvelopeAccess(customerId);
   const db = createAdminClient();
-  const [settings, catalog, earliestOpen] = await Promise.all([
+  const [settings, catalog, openDates] = await Promise.all([
     db.from("envelope_settings").select("enabled").eq("id", true).single(),
     db.from("envelope_catalog").select("*").eq("active", true).order("price_cents", { ascending: false }),
     db.from("logistics_pending").select("shipping_date").eq("customer_id", customerId)
       .eq("source_kind", "envelope").is("shipment_id", null).is("cancelled_at", null)
-      .order("shipping_date", { ascending: true }).limit(1).maybeSingle(),
+      .order("shipping_date", { ascending: true }).limit(500),
   ]);
-  if (settings.error || catalog.error || earliestOpen.error) throw new Error("Não foi possível carregar os pacotinhos. Confira a instalação do módulo.");
-  // Frete mira o envio do item em aberto mais antigo: pacotinho aberto na
-  // segunda (envio da semana seguinte) não é cobrado para o lote de terça;
-  // quem já tinha item elegível para terça continua cotado para terça.
+  if (settings.error || catalog.error || openDates.error) throw new Error("Não foi possível carregar os pacotinhos. Confira a instalação do módulo.");
+  // Frete separado por data de envio: um card por data em aberto. Item
+  // antigo acumulado mira a próxima saída; pacotinho de segunda mira o
+  // envio seguinte, sem interferir no envio de amanhã já pago/incluído.
   const today = spToday();
-  const freightDay = [earliestOpen.data?.shipping_date ?? shippingDateForReceivedDate(today), nextShippingDate(today)]
-    .sort().at(-1) as string;
-  const freight = await db.rpc("envelope_freight_quote", { p_customer: customerId, p_day: freightDay });
-  if (freight.error) throw new Error("Não foi possível carregar os pacotinhos. Confira a instalação do módulo.");
+  const nextBatch = nextShippingDate(today);
+  const freightDays = [...new Set((openDates.data ?? []).map(row =>
+    [row.shipping_date as string, nextBatch].sort().at(-1) as string))].sort();
+  if (!freightDays.length) freightDays.push(shippingDateForReceivedDate(today));
+  const freightQuotes = await Promise.all(freightDays.map(day =>
+    db.rpc("envelope_freight_quote", { p_customer: customerId, p_day: day })));
+  if (freightQuotes.some(result => result.error)) throw new Error("Não foi possível carregar os pacotinhos. Confira a instalação do módulo.");
+  const freights = freightQuotes.map(result => result.data);
+  const freight = { data: freights[0] };
   const ready: EnvelopeUnit[] = [];
   for (let from = 0; ; from += 500) {
     const result = await db.from("envelope_units").select(unitSelect).eq("customer_id", customerId)
@@ -94,7 +99,7 @@ export async function loadEnvelopePanel(customerId: string): Promise<EnvelopePan
   if (shipping.error) throw shipping.error;
   return { enabled: access.sales_enabled, pilot: access.pilot_only, catalog: catalog.data,
     orders:orders.items, ordersTotal:orders.total, units:[...ready,...collection.items],
-    collectionTotal:collection.total, hasShipping:ready.length > 0 || (shipping.count ?? 0) > 0, freight: freight.data };
+    collectionTotal:collection.total, hasShipping:ready.length > 0 || (shipping.count ?? 0) > 0, freight: freight.data, freights };
 }
 const unitSelect = "*,order:envelope_orders!inner(id,code,catalog_id,snapshot,amount_cents,quantity,status),logistics:logistics_pending(moved_at,shipment_id,shipping_date,cancelled_at,shipment:shipments(status,tracking_code))";
 export async function loadEnvelopeUnits(customerId: string, ids: string[]): Promise<EnvelopeUnit[]> {

@@ -5,10 +5,11 @@ export type EnvelopeOrder = {
   external_reference: string; mp_order_id: string | null; qr_code: string | null;
   qr_code_base64: string | null; ticket_url: string | null; expires_at: string | null;
   paid_at: string | null; created_at: string; fee_cents: number; refunded_cents: number;
+  shipping_date?: string | null;
 };
 export type EnvelopeUnit = { id: string; order_id: string; customer_id: string; sequence: number; player: string | null; rarity: string | null; opened_at: string | null; logistics_id: string | null; created_at: string; order: Pick<EnvelopeOrder, "id" | "code" | "catalog_id" | "snapshot" | "amount_cents" | "quantity" | "status">; logistics?: { moved_at: string | null; shipment_id: string | null; shipping_date: string; cancelled_at: string | null; shipment?: { status: string; tracking_code: string | null } | null } | null };
 export type EnvelopeFreight = { status: "included" | "paid" | "existing" | "awaiting" | "due"; amount_cents: number; order_id?: string | null; shipping_date: string };
-export type EnvelopePanelState = { collectionTotal?: number; ordersTotal?: number; hasShipping?: boolean; enabled: boolean; pilot?: boolean; catalog: EnvelopeCatalog[]; orders: EnvelopeOrder[]; units: EnvelopeUnit[]; freight: EnvelopeFreight; };
+export type EnvelopePanelState = { collectionTotal?: number; ordersTotal?: number; hasShipping?: boolean; enabled: boolean; pilot?: boolean; catalog: EnvelopeCatalog[]; orders: EnvelopeOrder[]; units: EnvelopeUnit[]; freight: EnvelopeFreight; freights?: EnvelopeFreight[]; };
 export const envelopeMoney = (cents: number) => (cents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 export const envelopePaymentLabels: Record<string, string> = { creating: "Preparando Pix", pending: "Aguardando Pix", paid: "Pago", cancelled: "Cancelado", expired: "Expirado", failed: "Não aprovado", refunded: "Estornado", review: "Em análise" };
 export function envelopeDelivery(unit: EnvelopeUnit) {

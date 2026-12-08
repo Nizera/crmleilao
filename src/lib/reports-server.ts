@@ -276,7 +276,7 @@ export async function getSeparationReport(
   await Promise.all(chunksOf(candidateIds,100).map(async ids=>{
    const [pending,freights,storePending]=await Promise.all([
     admin.from('lots').select('customer_id,charge_id').in('customer_id',ids).eq('status','pending_payment').lte('shipping_date',shippingDate),
-    admin.rpc('shipping_freight_states',{p_customers:ids}),
+    admin.rpc('shipping_freight_states',{p_customers:ids,p_day:shippingDate}),
     admin.from('store_orders').select('customer_id,items:store_order_items(delivery_kind)').in('customer_id',ids).in('payment_status',['creating','pending','partially_refunded','payment_review']).is('shipment_id',null).lt('created_at',`${shippingDate}T23:59:59.999999-03:00`),
    ]);
    if(pending.error||freights.error||storePending.error)throw new Error('Não foi possível conferir os pagamentos e fretes da separação.');

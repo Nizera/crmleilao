@@ -23,7 +23,7 @@ export async function moveReportItemsToBoxesAction(input: unknown): Promise<Acti
     if (!parsed.success) return failure("Selecione de 1 a 100 itens diferentes para movimentar.");
     const { data, error } = await (await createClient()).rpc("move_report_items_to_boxes", { p_lot_ids: parsed.data.lotIds, p_issue_ids: parsed.data.issueIds });
     if (error?.code === "PGRST202") return failure("A movimentação de prêmios em lote precisa da atualização 0089 no banco.");
-    if (error) return failure(error.code === "P0001" ? error.message : "Não foi possível movimentar a seleção. Nenhum item foi alterado.");
+    if (error) return failure(error.code === "P0001" || error.code === "42501" ? error.message : "Não foi possível movimentar a seleção. Nenhum item foi alterado.");
     for (const path of ["/admin/relatorios", "/admin/estoque", "/admin/lotes", "/admin/pendencias", "/admin/rifa/premios", "/admin/envios", "/painel"]) revalidatePath(path, "layout");
     return { ok: true, data: { moved: Number(data.moved) } };
   } catch (error) { rethrowIfRedirect(error); return failure("Não foi possível movimentar a seleção."); }
