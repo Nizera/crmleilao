@@ -48,12 +48,37 @@ test('relatório movimenta lotes, prêmios e reposições atomicamente sem pedir
   ($3,$4,'PEN-0FAE79230C','Kylian Mbappé — Prata','Sorteio live','envelope',0)`,[envPaid,envBlocked,sorteio,c]);
  await db.query('insert into envelope_units values($1,$2)',[envPaid,envOrder]);
  await db.exec(await sql('20261207202000_report_move_eligibility.sql'));
+ await db.exec(`create role service_role; create table customers(id uuid primary key);
+  create table shipment_lots(shipment_id uuid,lot_id uuid);
+  create table store_orders(id uuid primary key,code text,customer_id uuid,payment_status text,fulfillment_status text,shipment_id uuid,boxed_at timestamptz,handled_by uuid,shipping_date date,created_at timestamptz,updated_at timestamptz);
+  create table store_order_items(id uuid primary key,order_id uuid,delivery_kind text);
+  create table report_shipment_postponements(id bigint generated always as identity primary key,batch_id uuid,item_kind text,item_id uuid,customer_id uuid,from_day date,to_day date,previous_shipment_id uuid,previous_shipment_code text,previous_shipment_status text,reason text,responsible_name text,created_by uuid,created_at timestamptz default now());
+  alter table lots add column auction_date date, add column shipped_at timestamptz;
+  alter table shipments add column code text, add column batch_date date, add column created_at timestamptz default now();
+  alter table envelope_orders add column kind text, add column quantity int, add column amount_cents int, add column fee_cents int, add column refunded_cents int, add column created_at timestamptz, add column paid_at timestamptz;
+  alter table envelope_units add column id uuid default gen_random_uuid(), add column rarity text, add column opened_at timestamptz;
+  create function next_shipping_date(date) returns date language sql immutable as $$select $1+7$$;
+  create function shipping_date_for_received_date(date) returns date language sql immutable as $$select $1+7$$;`);
+ await db.exec(await sql('20261207210000_report_dashboard_bugfix.sql'));
  assert.equal(await scalar('select source_kind from logistics_pending where id=$1',[sorteio]),'replacement','sorteio sem compra é reclassificado sem cobrança');
  await db.exec('set role authenticated');
  assert.deepEqual((await move([b],[envPaid,sorteio])).rows[0].result,{lots:1,logistics:2,moved:3});
  await assert.rejects(move([lotD],[envBlocked]),/PEN-SEM-COMPRA.*compra paga vinculada.*Nenhum item foi alterado/);
  assert.equal(await scalar('select moved_at from lots where id=$1',[lotD]),null,'vizinho elegível não é movimentado quando a seleção é recusada');
  assert.equal(await scalar('select moved_at from logistics_pending where id=$1',[envBlocked]),null);
+ await assert.rejects(move([lotD],[lotD]),/diferentes/,'mesmo UUID em lotes e pendências é duplicado');
+ await db.exec('reset role');
+ const envCancelled=id(),cancelledShipment=id(),otherCustomer=id(),envOther=id(),otherShipment=id();
+ await db.query("insert into shipments(id,customer_id,status)values($1,$2,'cancelled'),($3,$4,'released')",[cancelledShipment,c,otherShipment,otherCustomer]);
+ await db.query(`insert into logistics_pending(id,customer_id,code,title,reason,source_kind,shipping_declared_value,shipment_id) values
+  ($1,$3,'PEN-CANCELADA','Figurinha','Pacotinho pago','envelope',59.90,$4),
+  ($2,$3,'PEN-OUTRO','Figurinha','Pacotinho pago','envelope',59.90,$5)`,[envCancelled,envOther,c,cancelledShipment,otherShipment]);
+ await db.query('insert into envelope_units(logistics_id,order_id)values($1,$3),($2,$3)',[envCancelled,envOther,envOrder]);
+ await db.exec('set role authenticated');
+ await assert.rejects(move([],[envCancelled]),/situação da etiqueta/);
+ await assert.rejects(move([],[envOther]),/situação da etiqueta/);
+ assert.equal(await scalar('select moved_at from logistics_pending where id=$1',[envCancelled]),null);
+ assert.equal(await scalar('select moved_at from logistics_pending where id=$1',[envOther]),null);
  await db.exec('reset role;set role anon');await assert.rejects(move([],[p]),/permission denied/);
  }finally{await db.close();}
 });

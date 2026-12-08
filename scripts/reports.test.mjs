@@ -7,12 +7,12 @@ import ts from 'typescript';
 const customer = id => ({ id, name: 'Cliente teste', phone_e164: '+5511000000000' });
 const lot = (id, customerId, status = 'paid') => ({ id, code: id, title: 'Figurinha teste', status, arremate_value: 100, charge_id: null, shipping_date: '2026-11-03', created_at: '2026-10-29T12:00:00Z', customers: customer(customerId), customer_id: customerId, moved_at: null });
 
-function reportLoader({ missing = true, queryError, lots = [], issues = [], freightError = false, freight = [], links = [], releases = [], charges = [], releaseError = false, orders = [], envelopeUnits = [], raffleAwards = [] } = {}) {
+function reportLoader({ missing = true, queryError, lots = [], issues = [], freightError = false, freight = [], links = [], releases = [], charges = [], releaseError = false, orders = [], envelopeUnits = [], raffleAwards = [], customers = [] } = {}) {
   const calls = [];
   const db = { from(table) {
     const call = { table, select: '' };
     calls.push(call);
-    let rows = [...({ lots, logistics_pending: issues, charges, lot_items: [], shipment_lots: links, external_prize_freight_releases: releases, store_orders:orders, envelope_units:envelopeUnits, raffle_awards:raffleAwards }[table] ?? [])];
+    let rows = [...({ lots, logistics_pending: issues, charges, lot_items: [], shipment_lots: links, external_prize_freight_releases: releases, store_orders:orders, envelope_units:envelopeUnits, raffle_awards:raffleAwards, customers }[table] ?? [])];
     const field = (row, key) => key.split('.').reduce((value, part) => value?.[part], row);
     return {
       select(value) { call.select = value; return this; },
@@ -40,7 +40,7 @@ function reportLoader({ missing = true, queryError, lots = [], issues = [], frei
   const dependencies = {
     '@/lib/store-shipping': storeShipping,
     '@/lib/dates': {spToday:()=> '2026-11-11',spDayOf:date=>new Date(new Date(date).getTime()-3*3600000).toISOString().slice(0,10)},
-    '@/lib/lots':{nextShippingDate:day=>{const date=new Date(day+'T00:00:00Z');date.setUTCDate(date.getUTCDate()+((2-date.getUTCDay()+7)%7||7));return date.toISOString().slice(0,10)}},
+    '@/lib/lots':{shippingDateForReceivedDate:day=>{const date=new Date(day+'T00:00:00Z');const delta=((2-date.getUTCDay()+7)%7||7)+(date.getUTCDay()===1?7:0);date.setUTCDate(date.getUTCDate()+delta);return date.toISOString().slice(0,10)}},
     'server-only': {}, '@/lib/notes': { loadNotes: async () => new Map() },
     '@/lib/supabase/admin': { createAdminClient: () => db },
     '@/lib/supabase/server': { createClient: async () => db },
@@ -373,4 +373,24 @@ test('Cléber: figurinha sem compra paga fica fora da movimentação sem bloquea
   assert.match(source, /Não entra na movimentação/);
   assert.match(source, /continua selecionável para Adiar envio/);
   assert.match(source, /selectedBlockedMoveItems\.length.*não serão movimentados/s);
+});
+
+
+test('pedido legado da loja criado na segunda só aparece no envio da semana seguinte', async () => {
+  const orders = [{ id: 'store-mon', code: 'LJ-SEG', customer_id: 'a', payment_status: 'paid',
+    fulfillment_status: 'awaiting', shipment_id: null, shipping_date: null,
+    created_at: '2026-12-07T15:00:00Z', boxed_at: null,
+    items: [{ name: 'Card', quantity: 1, delivery_kind: 'physical', unit_cash: 10, unit_coins: 0 }] }];
+  const loader = reportLoader({ missing: false, orders, customers: [customer('a')], freight: [{ customer_id: 'a', status: 'paid' }] });
+  assert.equal((await loader.load('2026-12-08')).customers.length, 0);
+  const next = await loader.load('2026-12-15');
+  assert.equal(next.customers[0].storeOrders[0].id, 'store-mon');
+  assert.equal(next.customers[0].storeOrders[0].shippingDate, '2026-12-15');
+});
+
+test('adiamento tem trava síncrona contra duplo envio e usa snapshot da seleção', () => {
+  const source = readFileSync('src/components/admin/reports/separation-report-view.tsx', 'utf8');
+  assert.match(source, /postponeConfirming\.current/);
+  assert.match(source, /setPostponeIds\(\[\.\.\.selectedPostponableIds\]\)/);
+  assert.match(source, /const ids = \[\.\.\.postponeIds\]/);
 });

@@ -1,6 +1,6 @@
 import "server-only";
 
-import { nextShippingDate, type LotStatus } from "@/lib/lots";
+import { shippingDateForReceivedDate, type LotStatus } from "@/lib/lots";
 import {spToday, spDayOf} from "@/lib/dates";
 import { loadNotes } from "@/lib/notes";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -104,7 +104,7 @@ async function loadReportStoreOrders(shippingDate?: string): Promise<ReportStore
         const shipment = (Array.isArray(order.shipment) ? order.shipment[0] : order.shipment) as {code?: string; batch_date?: string; status?: string} | null;
         byId.set(order.id,{...order,
           shipping_declared_value: resolveStoreDeclaredValue(order.shipping_declared_value, physical),
-          shippingDate: (shipment?.status !== "cancelled" && shipment?.batch_date) || order.shipping_date || nextShippingDate(spDayOf(order.created_at)),
+          shippingDate: (shipment?.status !== "cancelled" && shipment?.batch_date) || order.shipping_date || shippingDateForReceivedDate(spDayOf(order.created_at)),
           shipmentCode: shipment?.status !== "cancelled" ? shipment?.code ?? null : null,
           shipmentStatus: shipment?.status !== "cancelled" ? shipment?.status ?? null : null,
           dispatched: order.fulfillment_status === "fulfilled" || ["posted", "delivered"].includes(shipment?.status ?? ""),
@@ -119,9 +119,10 @@ async function loadReportStoreOrders(shippingDate?: string): Promise<ReportStore
     return [...byId.values()];
   }
   // Um dia so precisa de: pedidos cuja etiqueta cai no dia, mais pedidos sem
-  // etiqueta valida criados nos 7 dias anteriores (proxima terca = o dia).
+  // etiqueta valida criados nos 14 dias anteriores. A janela cobre compra
+  // legada de segunda-feira, cujo envio é a terça da semana seguinte (8 dias).
   // Antes lia todo o historico pago da loja a cada relatorio/polling.
-  const windowStart=new Date(Date.parse(`${shippingDate}T00:00:00Z`)-7*86400000).toISOString().slice(0,10);
+  const windowStart=new Date(Date.parse(`${shippingDate}T00:00:00Z`)-14*86400000).toISOString().slice(0,10);
   await Promise.all([
     collect((from,to)=>admin.from("store_orders")
       .select(REPORT_STORE_SELECT.replace("shipment:shipments(","shipment:shipments!inner("))
@@ -140,6 +141,15 @@ async function loadReportStoreOrders(shippingDate?: string): Promise<ReportStore
 }
 
 function chunksOf<T>(items:T[],size:number):T[][]{const out:T[][]=[];for(let i=0;i<items.length;i+=size)out.push(items.slice(i,i+size));return out;}
+async function collectPages<T>(build:(from:number,to:number)=>PromiseLike<{data:T[]|null;error:{message:string}|null}>):Promise<{data:T[];error:{message:string}|null}>{
+  const rows:T[]=[];
+  for(let from=0;;from+=REPORT_LOTS_PAGE_SIZE){
+    const {data,error}=await build(from,from+REPORT_LOTS_PAGE_SIZE-1);
+    if(error)return {data:rows,error};
+    rows.push(...(data??[]));
+    if((data?.length??0)<REPORT_LOTS_PAGE_SIZE)return {data:rows,error:null};
+  }
+}
 function uniqueItems<T extends {id:string}>(items:T[]):T[]{return [...new Map(items.map(item=>[item.id,item])).values()];}
 function deduplicateCustomers(customers:SeparationCustomer[]):SeparationCustomer[]{
   return customers.map(customer=>({...customer,lots:uniqueItems(customer.lots),logisticsPending:uniqueItems(customer.logisticsPending??[]),storeOrders:uniqueItems(customer.storeOrders??[])}));
@@ -217,16 +227,16 @@ export async function getSeparationReport(
   const paidRaffleLogistics = new Set<string>();
   await Promise.all([
     ...chunksOf(pendingRows.filter(row => row.source_kind === "envelope").map(row => row.id), 200).map(async ids => {
-      const { data, error } = await admin.from("envelope_units")
+      const { data, error } = await collectPages((from,to)=>admin.from("envelope_units")
         .select("logistics_id,order:envelope_orders!inner(status)")
-        .in("logistics_id", ids).eq("order.status", "paid");
+        .in("logistics_id", ids).eq("order.status", "paid").order("logistics_id").order("id").range(from,to));
       if (error) throw new Error("Não foi possível conferir o pagamento dos pacotinhos da separação.");
       for (const row of data ?? []) if (row.logistics_id) paidEnvelopeLogistics.add(row.logistics_id);
     }),
     ...chunksOf(pendingRows.filter(row => row.source_kind === "raffle").map(row => row.id), 200).map(async ids => {
-      const { data, error } = await admin.from("raffle_awards")
+      const { data, error } = await collectPages((from,to)=>admin.from("raffle_awards")
         .select("logistics_id,order:raffle_orders!inner(status)")
-        .in("logistics_id", ids).eq("order.status", "paid");
+        .in("logistics_id", ids).eq("order.status", "paid").order("logistics_id").order("id").range(from,to));
       if (error) throw new Error("Não foi possível conferir o pagamento dos prêmios da separação.");
       for (const row of data ?? []) if (row.logistics_id) paidRaffleLogistics.add(row.logistics_id);
     }),
@@ -249,9 +259,9 @@ export async function getSeparationReport(
   const lotShipment = new Map<string, { code: string | null; status: string }>();
   await Promise.all(chunksOf(rows,200).map(async chunk => {
     const ids = chunk.map(row => row.id);
-    const links = await admin.from("shipment_lots")
+    const links = await collectPages((from,to)=>admin.from("shipment_lots")
         .select("lot_id,shipment:shipments!inner(code,batch_date,status)")
-        .in("lot_id", ids);
+        .in("lot_id", ids).order("lot_id").order("shipment_id").range(from,to));
     if (links.error) throw new Error("Não foi possível conferir os pacotes da separação.");
     for (const link of links.data ?? []) {
       const shipment = Array.isArray(link.shipment) ? link.shipment[0] : link.shipment;
@@ -275,9 +285,9 @@ export async function getSeparationReport(
   const blockedCustomers=new Set<string>();
   await Promise.all(chunksOf(candidateIds,100).map(async ids=>{
    const [pending,freights,storePending]=await Promise.all([
-    admin.from('lots').select('customer_id,charge_id').in('customer_id',ids).eq('status','pending_payment').lte('shipping_date',shippingDate),
+    collectPages((from,to)=>admin.from('lots').select('customer_id,charge_id').in('customer_id',ids).eq('status','pending_payment').lte('shipping_date',shippingDate).order('customer_id').order('id').range(from,to)),
     admin.rpc('shipping_freight_states',{p_customers:ids,p_day:shippingDate}),
-    admin.from('store_orders').select('customer_id,items:store_order_items(delivery_kind)').in('customer_id',ids).in('payment_status',['creating','pending','partially_refunded','payment_review']).is('shipment_id',null).lt('created_at',`${shippingDate}T23:59:59.999999-03:00`),
+    collectPages((from,to)=>admin.from('store_orders').select('customer_id,items:store_order_items(delivery_kind)').in('customer_id',ids).in('payment_status',['creating','pending','partially_refunded','payment_review']).is('shipment_id',null).lt('created_at',`${shippingDate}T23:59:59.999999-03:00`).order('customer_id').order('id').range(from,to)),
    ]);
    if(pending.error||freights.error||storePending.error)throw new Error('Não foi possível conferir os pagamentos e fretes da separação.');
    // Só cobranças relacionadas aos lotes deste envio ou a pendências vencidas.
@@ -308,8 +318,8 @@ export async function getSeparationReport(
   const searchableItemsByLot = new Map<string,string[]>();
   const notesPromise = loadNotes("lot", rows.map((row) => row.id));
   const itemChunks = await Promise.all(chunksOf(itemIds,200).map(async ids => {
-    const { data: items, error: itemsError } = await admin.from("lot_items")
-      .select("lot_id, qty, applied, color, player:players(name)").in("lot_id", ids);
+    const { data: items, error: itemsError } = await collectPages((from,to)=>admin.from("lot_items")
+      .select("lot_id, qty, applied, color, player:players(name)").in("lot_id", ids).order("lot_id").order("stock_item_id").range(from,to));
     if (itemsError) throw new Error(`Falha ao carregar itens movimentados: ${itemsError.message}`);
     return items ?? [];
   }));
