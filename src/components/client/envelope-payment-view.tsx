@@ -30,7 +30,7 @@ export function EnvelopePaymentView({order,checking,paused,error,available,verif
     </> : <>
       <div className="envelope-payment-product">
         {order.kind === "pack" && <Image unoptimized src={envelopePackImage(order.snapshot.image)} width={66} height={88} alt={order.snapshot.name}/>}
-        <div><strong>{order.kind === "freight" ? "Frete dos pacotinhos" : order.snapshot.name}</strong><p>{order.kind === "pack" ? `${order.quantity} ${order.quantity === 1 ? "pacotinho" : "pacotinhos"}` : "Envio das suas figurinhas"}</p><strong>{money(order.amount_cents)}</strong></div>
+        <div><strong>{order.kind === "freight" ? "Frete dos pacotinhos" : order.snapshot.name}</strong><p>{order.kind === "pack" ? `${order.quantity} ${order.quantity === 1 ? "pacotinho" : "pacotinhos"}` : "Envio das suas figurinhas"}</p>{order.kind === "pack" && (order.freight_cents ?? 0) > 0 && <p>Pacotes {money(order.amount_cents - (order.freight_cents ?? 0))} + frete do envio {money(order.freight_cents ?? 0)}</p>}<strong>{money(order.amount_cents)}</strong></div>
       </div>
       <h2 id="envelope-checkout-title">{checking ? "Conferindo seu pagamento…" : pending ? "Aguardando pagamento" : envelopePaymentLabels[order.status]}</h2>
       {checking ? <div className="envelope-payment-checking" role="status"><Loader2 aria-hidden="true" size={36} className="animate-spin"/><p>Estamos consultando a confirmação do seu Pix.</p></div> : <>

@@ -78,6 +78,9 @@ export async function loadEnvelopePanel(customerId: string): Promise<EnvelopePan
   const freightDays = [...new Set((openDates.data ?? []).map(row =>
     [row.shipping_date as string, nextBatch].sort().at(-1) as string))].sort();
   if (!freightDays.length) freightDays.push(shippingDateForReceivedDate(today));
+  const checkoutDay = shippingDateForReceivedDate(today);
+  if (!freightDays.includes(checkoutDay)) freightDays.push(checkoutDay);
+  freightDays.sort();
   const freightQuotes = await Promise.all(freightDays.map(day =>
     db.rpc("envelope_freight_quote", { p_customer: customerId, p_day: day })));
   if (freightQuotes.some(result => result.error)) throw new Error("Não foi possível carregar os pacotinhos. Confira a instalação do módulo.");
@@ -99,7 +102,7 @@ export async function loadEnvelopePanel(customerId: string): Promise<EnvelopePan
   if (shipping.error) throw shipping.error;
   return { enabled: access.sales_enabled, pilot: access.pilot_only, catalog: catalog.data,
     orders:orders.items, ordersTotal:orders.total, units:[...ready,...collection.items],
-    collectionTotal:collection.total, hasShipping:ready.length > 0 || (shipping.count ?? 0) > 0, freight: freight.data, freights };
+    collectionTotal:collection.total, hasShipping:ready.length > 0 || (shipping.count ?? 0) > 0, freight: freight.data, freights, checkoutFreight: freights[freightDays.indexOf(checkoutDay)] };
 }
 const unitSelect = "*,order:envelope_orders!inner(id,code,catalog_id,snapshot,amount_cents,quantity,status),logistics:logistics_pending(moved_at,shipment_id,shipping_date,cancelled_at,shipment:shipments(status,tracking_code))";
 export async function loadEnvelopeUnits(customerId: string, ids: string[]): Promise<EnvelopeUnit[]> {
