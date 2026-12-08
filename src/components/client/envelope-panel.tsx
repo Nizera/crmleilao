@@ -38,12 +38,12 @@ export function EnvelopePanel({ initial, customerId }: { initial: EnvelopePanelS
   }, [selected, showPayment]);
   function choose(pack: EnvelopeCatalog) { key.current = crypto.randomUUID(); setSelected(pack); closePayment(); setQuantity(1); setMessage(""); }
   function close() { dialog.current?.close(); setSelected(null); closePayment(); }
-  async function create(kind: "pack" | "freight") {
+  async function create(kind: "pack" | "freight", shippingDate?: string) {
     if (lock.current) return;
     lock.current = true; setPending(true); setMessage("");
     if (!key.current) key.current = crypto.randomUUID();
     try {
-      const result = await createEnvelopeOrderAction({ requestKey: key.current, catalogId: selected?.id, expectedUnitPrice: selected?.price_cents, quantity: kind === "freight" ? 1 : quantity, kind });
+      const result = await createEnvelopeOrderAction({ requestKey: key.current, catalogId: selected?.id, expectedUnitPrice: selected?.price_cents, quantity: kind === "freight" ? 1 : quantity, kind, shippingDate });
       if (!result.ok) {
         setMessage(result.error);
         const state = await getEnvelopePanelAction(); if (state.ok) setData(state.data);
@@ -99,10 +99,14 @@ export function EnvelopePanel({ initial, customerId }: { initial: EnvelopePanelS
     <nav className="client-envelope-sections" aria-label="Pacotinhos">{[["catalog", "Pacotinhos"], ["ready", `Para abrir (${ready.length})`], ["collection", `Coleção (${data.collectionTotal ?? collection.length})`]].map(([id, label]) => <button key={id} aria-current={tab === id ? "page" : undefined} onClick={() => { setTab(id); setActive(null); setBatchIds([]); }}>{label}</button>)}</nav>
     <p role="status" className="client-envelope-feedback">{message}{pending && <Loader2 className="inline size-4 animate-spin" />}</p>
     {(recoverable || outstanding) && !payment && !checking && <aside className="envelope-payment-resume"><div><strong>Acompanhe sua compra</strong><p>{paymentError || "Volte ao pagamento para conferir a confirmação do seu Pix."}</p></div><button className="client-envelope-textButton" onClick={() => {if (recoverable) resumePayment(); else if (outstanding) openPayment(outstanding);}}>Acompanhar pagamento</button></aside>}
-    {hasShipping && <aside className="envelope-shipping-card"><Truck size={24} /><div><strong>Envio das suas figurinhas</strong><p>{data.freight.status === "included" ? "Vai junto dos seus lotes ou prêmios de rifa, sem frete adicional." : data.freight.status === "paid" ? "Frete pago para o próximo envio." : data.freight.status === "existing" ? "Você já tem um Pix de frete em outro pedido. Conclua aquele pagamento." : "Frete fixo de R$ 20,00 para suas figurinhas. Uma cobrança por envio."}</p></div>
-      {["due", "awaiting"].includes(data.freight.status) && <button disabled={pending} className="client-envelope-add" onClick={() => { key.current = crypto.randomUUID(); void create("freight"); }}>{data.freight.status === "awaiting" ? "Ver Pix do frete" : "Pagar frete · R$ 20,00"}</button>}
-      {data.freight.status === "existing" && <Link href="/painel">Ver pagamentos</Link>}
-    </aside>}
+    {hasShipping && (data.freights?.length ? data.freights : [data.freight]).map(freight => {
+      const [year, month, day] = freight.shipping_date.split("-");
+      const dateLabel = `${day}/${month}/${year}`;
+      return <aside key={freight.shipping_date} className="envelope-shipping-card"><Truck size={24} /><div><strong>Envio das suas figurinhas · {dateLabel}</strong><p>{freight.status === "included" ? "Vai junto dos seus lotes ou prêmios de rifa deste envio, sem frete adicional." : freight.status === "paid" ? `Frete pago para o envio de ${dateLabel}.` : freight.status === "existing" ? "Você já tem um Pix de frete deste envio em outro pedido. Conclua aquele pagamento." : `Frete fixo de R$ 20,00 para o envio de ${dateLabel}. Uma cobrança por envio.`}</p></div>
+        {["due", "awaiting"].includes(freight.status) && <button disabled={pending} className="client-envelope-add" onClick={() => { key.current = crypto.randomUUID(); void create("freight", freight.shipping_date); }}>{freight.status === "awaiting" ? "Ver Pix do frete" : `Pagar frete de ${dateLabel} · R$ 20,00`}</button>}
+        {freight.status === "existing" && <Link href="/painel">Ver pagamentos</Link>}
+      </aside>;
+    })}
     {current?.player && current.rarity ? <div className="client-envelope-opening"><button className="client-envelope-back" onClick={() => setActive(null)}>← Meus pacotinhos</button><EnvelopeStudio key={current.id} embedded packName={current.order.snapshot.name} packImage={current.order.snapshot.image} reward={{ player: current.player, rarity: current.rarity }} onOpenNext={nextUnit ? () => { void open(nextUnit.id); } : undefined} nextPackName={nextUnit?.order.snapshot.name} onReveal={() => {}} onCollection={() => { setActive(null); setTab("collection"); }} onExit={() => { setActive(null); setTab("ready"); }} /></div>
       : tab === "catalog" ? <section className="client-pack-catalog"><h2>Uma nova Legend espera por você.</h2><p>Escolha seu pacotinho e conheça as possibilidades.</p>
         {!data.enabled && <p role="status">As vendas estão pausadas. Seus pacotes e sua coleção continuam disponíveis.</p>}

@@ -361,7 +361,7 @@ export async function listShipmentQueue(params: {
     const [pending, charges, freight, recipients] = await Promise.all([
       admin.from("lots").select("customer_id,arremate_value,charge_id").in("customer_id", customerChunk).eq("status", "pending_payment").eq("shipping_date",scopeDay),
       admin.from("charges").select("id,customer_id,status,expires_at,freight_period,freight_amount").in("customer_id", customerChunk).in("status", ["pending", "in_process"]),
-      admin.rpc("shipping_freight_states", { p_customers: customerChunk }),
+      admin.rpc("shipping_freight_states", { p_customers: customerChunk, p_day: scopeDay }),
       admin.from("customers").select("id,name,email,cpf_cnpj,address_cep,address_street,address_district,address_city,address_state").in("id",customerChunk),
     ]);
     if (pending.error || charges.error || freight.error || recipients.error) throw new Error("Não foi possível conferir cadastro, pagamentos e fretes da fila.");

@@ -18,12 +18,16 @@ function errorResult(error: unknown) { rethrowIfRedirect(error); return { ok: fa
 export async function getEnvelopePanelAction(): Promise<ActionResult<EnvelopePanelState>> {
   try { const { customer } = await requireCustomer(); await requireEnvelopeAccess(customer.id); return { ok: true, data: await loadEnvelopePanel(customer.id) }; } catch (e) { return errorResult(e); }
 }
-export async function createEnvelopeOrderAction(input: { requestKey: string; catalogId?: string; quantity: number; expectedUnitPrice?: number; kind: "pack" | "freight" }): Promise<ActionResult<{ order: EnvelopeOrder; warning?: string }>> {
+export async function createEnvelopeOrderAction(input: { requestKey: string; catalogId?: string; quantity: number; expectedUnitPrice?: number; kind: "pack" | "freight"; shippingDate?: string }): Promise<ActionResult<{ order: EnvelopeOrder; warning?: string }>> {
   try {
     const { customer } = await requireCustomer(); await requireEnvelopeAccess(customer.id);
-    const parsed = z.object({ requestKey: z.uuid(), catalogId: z.enum(["lendas", "estrelas", "desafiante"]).optional(), quantity: z.number().int().min(1).max(10), expectedUnitPrice: z.number().int().positive().optional(), kind: z.enum(["pack", "freight"]) }).parse(input);
+    const parsed = z.object({ requestKey: z.uuid(), catalogId: z.enum(["lendas", "estrelas", "desafiante"]).optional(), quantity: z.number().int().min(1).max(10), expectedUnitPrice: z.number().int().positive().optional(), kind: z.enum(["pack", "freight"]), shippingDate: z.iso.date().optional() }).parse(input);
     if (!await allow("store-checkout", "envelope:" + customer.id)) throw new Error("Aguarde um momento antes de tentar novamente.");
-    const { data, error } = await createAdminClient().rpc("create_envelope_order_at_price", { p_expected_cents: parsed.expectedUnitPrice ?? null, p_customer: customer.id, p_request: parsed.requestKey, p_catalog: parsed.catalogId ?? null, p_quantity: parsed.quantity, p_kind: parsed.kind });
+    // Frete com data paga só aquela data de envio; sem data, o banco mira a
+    // primeira data em aberto com frete devido.
+    const { data, error } = parsed.kind === "freight" && parsed.shippingDate
+      ? await createAdminClient().rpc("create_envelope_freight_order", { p_customer: customer.id, p_request: parsed.requestKey, p_day: parsed.shippingDate })
+      : await createAdminClient().rpc("create_envelope_order_at_price", { p_expected_cents: parsed.expectedUnitPrice ?? null, p_customer: customer.id, p_request: parsed.requestKey, p_catalog: parsed.catalogId ?? null, p_quantity: parsed.quantity, p_kind: parsed.kind });
     if (error) throw new Error(error.message);
     let order = await getEnvelopeOrder(String(data), customer.id), warning: string | undefined;
     try { order = await ensureEnvelopePix(order); } catch (e) { warning = e instanceof Error ? e.message : "Pix em preparação. Tente consultar novamente."; }

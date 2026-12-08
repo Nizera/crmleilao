@@ -68,6 +68,7 @@ export async function getFreightWeekStats(): Promise<FreightWeekStats> {
   if (customerIds.length > 0) {
     const { data: states, error } = await admin.rpc("shipping_freight_states", {
       p_customers: customerIds,
+      p_day: periodEnd,
     });
     if (error) throw new Error(`Falha ao contar fretes pendentes: ${error.message}`);
     stats.pendingCount = (states ?? []).filter(
