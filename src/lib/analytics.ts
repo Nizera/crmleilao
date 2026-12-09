@@ -81,8 +81,14 @@ async function computeDashboardStats(asOf: string, from?: string, to?: string): 
   // por paid_at e primeiro lote do frete), mas as paginas de 1000 sao lidas
   // em lotes paralelos depois da primeira pagina cheia.
   const fetchLotPage = async (offset: number) => {
-    const { data, error } = await db.from("lots").select(LOT_SELECT).is("payment_expired_at",null).order("id", { ascending: true }).range(offset, offset + 999);
-    return { page: (data ?? []) as unknown as ScopeLot[], error };
+    // Timeout/conexão transitória numa página (log de 07 e 09/12) não pode
+    // zerar os indicadores: tenta de novo antes de marcar lotsError.
+    let result = await db.from("lots").select(LOT_SELECT).is("payment_expired_at",null).order("id", { ascending: true }).range(offset, offset + 999);
+    for (let attempt = 1; result.error && attempt < 3; attempt++) {
+      await new Promise(resolve => setTimeout(resolve, attempt * 400));
+      result = await db.from("lots").select(LOT_SELECT).is("payment_expired_at",null).order("id", { ascending: true }).range(offset, offset + 999);
+    }
+    return { page: (result.data ?? []) as unknown as ScopeLot[], error: result.error };
   };
   const firstPage = await fetchLotPage(0);
   if (firstPage.error) lotsError = firstPage.error;

@@ -84,8 +84,13 @@ export async function finishCustomerEmail(_previous:AuthFormState,form:FormData)
   const phone = toE164(String(form.get("phone") ?? ""));
   const {error:linkError} = await supabase.rpc("complete_customer_email_access",{p_name:name,p_phone:phone ?? ""});
   if (linkError) {
-    console.error("[email-access] profile not linked",linkError.code);
-    return {error:linkError.message === "INVALID_PROFILE" ? "Para uma conta nova, informe seu nome completo e WhatsApp com DDD." : conflict};
+    // A RPC levanta exceções com motivo nomeado (INVALID_PROFILE,
+    // ACCOUNT_CONFLICT, EMAIL_OTP_REQUIRED...); registrar o motivo, não só
+    // o código P0001 genérico, para distinguir validação de bug no log.
+    console.error("[email-access] profile not linked",linkError.code,linkError.message);
+    if (linkError.message === "INVALID_PROFILE") return {error:"Para uma conta nova, informe seu nome completo e WhatsApp com DDD."};
+    if (linkError.message === "EMAIL_OTP_REQUIRED" || linkError.message === "EMAIL_NOT_VERIFIED") return {error:"Confirme novamente o código por e-mail antes de definir a senha."};
+    return {error:conflict};
   }
   const {error:passwordError} = await supabase.auth.updateUser({password:parsed.data.password});
   if (passwordError) return {error:"Cadastro vinculado, mas não foi possível definir a senha. Confira os requisitos e tente novamente."};

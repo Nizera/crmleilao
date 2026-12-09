@@ -1190,9 +1190,21 @@ export const getCustomerFreightState = cache(
     const {customer}=await requireCustomer();
     if(customer.id!==customerId)throw new Error("Cliente inválido.");
     const supabase = await createClient();
-    const {data,error}=await supabase.rpc('get_customer_freight_summary');
-    if(error||!data)throw new Error('Não foi possível carregar o frete do período.');
-    return data as CustomerFreightState;
+    // Falha transitória aqui derrubava a home/envios/pix inteiras e o erro
+    // real era engolido (log de 09/12). Tenta de novo, registra código e
+    // mensagem e, se persistir, segue sem o bloco de frete: a cobrança do
+    // Pix recalcula o frete no servidor, então nada é cobrado errado.
+    let result = await supabase.rpc('get_customer_freight_summary');
+    for (let attempt = 1; (result.error || !result.data) && attempt < 3; attempt++) {
+      await new Promise(resolve => setTimeout(resolve, attempt * 400));
+      result = await supabase.rpc('get_customer_freight_summary');
+    }
+    if (result.error || !result.data) {
+      console.error('[painel] falha ao carregar o frete do período', result.error?.code, result.error?.message);
+      const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());
+      return { status: 'none', amount: 20, periodStart: today };
+    }
+    return result.data as CustomerFreightState;
   },
 );
 
