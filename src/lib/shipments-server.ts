@@ -45,7 +45,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 const SHIPMENT_BASE_COLUMNS = [
   "id, code, customer_id, batch_date, status, delivery_method, delivery_note, service_id, service_name, carrier,",
   "price, original_price, price_baseline_legacy, price_change_count, price_changed_at, price_checked_at, price_difference, discount, delivery_time, insurance_value, volume, address, sf_order_id,",
-  "tracking_code, tracking_url, label_print_url, paid_at, posted_at, delivered_at,",
+  "tracking_code, tracking_url, label_print_url, paid_at, posted_at, delivered_at, notice_sent_at,",
   "cancelled_at, cancellation_origin, cancellation_reason, created_by, created_at, updated_at, freight_payer,",
   "customer:customers(id, name, phone_e164)",
 ].join(" ");

@@ -93,6 +93,7 @@ export type Shipment = {
   paid_at: string | null;
   posted_at: string | null;
   delivered_at: string | null;
+  notice_sent_at?: string | null;
   cancelled_at: string | null;
   created_at: string;
   updated_at: string;

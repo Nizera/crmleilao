@@ -533,12 +533,22 @@ export async function logShippingNotice(
 
     const shipment = await getShipmentById(shipmentId);
     if (!shipment) return failure("Envio não encontrado.");
-    return logWaMessage({
+    const logged = await logWaMessage({
       customer_id: shipment.customer_id,
       kind: "shipping_notice",
       text_body: text,
       link,
     });
+    if (!logged.ok) return logged;
+    // Estado por envio: é o que faz o botão mostrar "Enviado" e persistir
+    // ao recarregar. Sem isto o registro ficava só no message_log genérico.
+    const { error } = await createAdminClient()
+      .from("shipments")
+      .update({ notice_sent_at: new Date().toISOString() })
+      .eq("id", shipmentId);
+    if (error) return failure(`Aviso registrado, mas o estado do botão falhou: ${error.message}`);
+    revalidateShipmentPaths();
+    return { ok: true, data: null };
   } catch (error) {
     rethrowIfRedirect(error);
     return failure(error instanceof Error ? error.message : "Erro inesperado.");
