@@ -64,8 +64,8 @@ export async function checkoutStoreAction(input: unknown): Promise<ActionResult<
         : await db.rpc("checkout_store_cart_cancellable", {
             p_request_key: requestKey, p_items: items, p_voucher: voucherId ?? null,
           });
-    if(error?.code==='42883' && error.message.includes('checkout_store_cart_live'))return {ok:false,error:'Atualização interna da loja pendente. Aplique a migration 0042 e tente novamente.'};
-    if(error?.code==='PGRST202')return {ok:false,error:'Atualização da loja pendente. Aplique a migration 0061 e tente novamente.'};
+    if(error?.code==='42883' && error.message.includes('checkout_store_cart_live'))return {ok:false,error:'A loja está em atualização. Tente novamente em instantes.'};
+    if(error?.code==='PGRST202')return {ok:false,error:'A loja está em atualização. Tente novamente em instantes.'};
     if (error) {
       if (domainError(error.message)) return { ok: false, error: error.message };
       throw error;
@@ -168,7 +168,7 @@ export async function syncAdminStoreOrderAction(id: string): Promise<ActionResul
 
 export async function getStoreFreightQuoteAction():Promise<ActionResult<StoreFreightQuote>>{
  try{const {customer}=await requireCustomer();if(!await allow('store-sync',customer.id))return {ok:false,error:'Aguarde alguns segundos para conferir o frete.'};
- const db=await createClient();const [{data,error},shippingDate]=await Promise.all([db.rpc('get_store_freight_quote'),getStoreShippingPreview()]);if(error||!data)return {ok:false,error:'Não foi possível conferir o frete. Confira a migration 0041 e tente novamente.'};
+ const db=await createClient();const [{data,error},shippingDate]=await Promise.all([db.rpc('get_store_freight_quote'),getStoreShippingPreview()]);if(error||!data){console.error('[store] frete:',error?.code,error?.message?.slice(0,300));return {ok:false,error:'Não foi possível conferir o frete agora. Toque em conferir novamente.'};}
  return {ok:true,data:{...(data as StoreFreightQuote),shippingDate}};
  }catch(error){rethrowIfRedirect(error);return {ok:false,error:'Não foi possível conferir o frete. Tente novamente.'};}
 }
