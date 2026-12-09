@@ -5,8 +5,9 @@ test('fila respeita data prevista, vínculos de outra saída e não bloqueia por
  const tables={lots:[lot('paid','paid',day,30),lot('due','pending_payment',day,10),lot('old','pending_payment','2026-10-27',50),lot('foreign','paid',day,20),lot('sent','shipped',day,40)],store_orders:[],logistics_pending:[],charges:[],external_prize_freight_releases:[],shipment_lots:[{lot_id:'paid',shipment_id:'s'},{lot_id:'foreign',shipment_id:'other'}],shipments:[{id:'s',status:'released',batch_date:day,tracking_code:'AA123456789BR',code:'E1'},{id:'other',status:'released',batch_date:'2026-10-27',code:'E2'}]};
  const pages={};vm.runInNewContext(ts.transpileModule(fs.readFileSync('src/lib/shipment-queue-pages.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText,{exports:pages});
  function query(name){let rows=[...(tables[name]??[])];const q={select:()=>q,order:()=>q,range:(from,to)=>{rows=rows.slice(from,to+1);return q;},limit:n=>{rows=rows.slice(0,n);return q;},eq:(k,v)=>{rows=rows.filter(r=>r[k]===v);return q;},neq:(k,v)=>{rows=rows.filter(r=>r[k]!==v);return q;},is:(k,v)=>{rows=rows.filter(r=>(r[k]??null)===v);return q;},in:(k,v)=>{rows=rows.filter(r=>v.includes(r[k]));return q;},gte:(k,v)=>{rows=rows.filter(r=>r[k]>=v);return q;},lte:(k,v)=>{rows=rows.filter(r=>r[k]<=v);return q;},then:(resolve,reject)=>Promise.resolve({data:rows,error:null}).then(resolve,reject)};return q;}
- const db={from:query,rpc:async()=>({data:[{customer_id:'c',status:'paid'}],error:null})};const exports={};
- vm.runInNewContext(ts.transpileModule(fs.readFileSync('src/lib/shipments-server.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,Date,console,require:n=>({'@/lib/shipment-queue-pages':pages,'@/lib/shipment-readiness':{recipientIssues:()=>[]},'@/lib/supabase/admin':{createAdminClient:()=>db},'@/lib/freight':{freightPeriodForDate:()=>day,freightPeriodForShippingDate:()=>'2026-10-27'},'@/lib/dates':{spToday:()=>day},'@/lib/lots':{nextShippingDate:()=>day},'@/lib/charges':{isChargeActive:()=>false}}[n]??{})});
+ let envelopeRpcFails=false;
+ const db={from:query,rpc:async(name)=>name==='envelope_shipping_queue_states'&&envelopeRpcFails?{data:null,error:{message:'fetch failed'}}:{data:[{customer_id:'c',status:'paid',quote:{status:'paid'}}],error:null}};const exports={};
+ vm.runInNewContext(ts.transpileModule(fs.readFileSync('src/lib/shipments-server.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,Date,console,setTimeout,require:n=>({'@/lib/shipment-queue-pages':pages,'@/lib/shipment-readiness':{recipientIssues:()=>[]},'@/lib/supabase/admin':{createAdminClient:()=>db},'@/lib/freight':{freightPeriodForDate:()=>day,freightPeriodForShippingDate:()=>'2026-10-27'},'@/lib/dates':{spToday:()=>day},'@/lib/lots':{nextShippingDate:()=>day},'@/lib/charges':{isChargeActive:()=>false}}[n]??{})});
  const result=await exports.listShipmentQueue({periodFrom:day,periodTo:day,q:'AA123456789BR'});
  assert.equal(result.rows.length,1);const row=result.rows[0];assert.deepEqual(Array.from(row.lots,l=>l.id),['paid','due']);assert.equal(row.unpaidTotal,10);assert.equal(row.blockingUnpaidTotal,10);assert.equal(row.paidTotal,30);assert.equal(row.pendingShipment.code,'E1');
  assert.equal(row.blockingUnpaidCount,1);
@@ -20,4 +21,10 @@ test('fila respeita data prevista, vínculos de outra saída e não bloqueia por
  assert.equal((await exports.listShipmentQueue({periodFrom:day,periodTo:day})).rows[0].companyFreight,true);
  tables.lots.push(lot('new-auction','paid',day,50));
  assert.equal((await exports.listShipmentQueue({periodFrom:day,periodTo:day})).rows[0].companyFreight,false);
+ // Falha transitória ao conferir o frete dos pacotinhos não derruba a fila.
+ tables.logistics_pending=[{id:'env1',customer_id:'c',shipping_date:day,source_kind:'envelope',cancelled_at:null,shipment_id:null,customers:customer}];
+ envelopeRpcFails=true;
+ const resilient=await exports.listShipmentQueue({periodFrom:day,periodTo:day});
+ assert.equal(resilient.rows.length,1);
+ assert.equal(resilient.rows[0].customerId,'c');
 });

@@ -378,8 +378,19 @@ export async function listShipmentQueue(params: {
 
   const envelopeCustomerIds = [...new Set(prizeCustomers.filter(p=>p.source_kind==='envelope').map(p=>p.customer_id))];
   await mapWithConcurrency(chunk(envelopeCustomerIds,100), 4, async ids => {
-    const result=await admin.rpc('envelope_shipping_queue_states',{p_customers:ids,p_day:scopeDay});
-    if(result.error)throw new Error('Não foi possível conferir o frete dos pacotinhos.');
+    // A conferência do frete dos pacotinhos refina o estado já lido de
+    // shipping_freight_states; uma falha transitória do Supabase aqui não
+    // pode derrubar a tela de Envios inteira. Tenta de novo e, se persistir,
+    // registra o erro real e segue com o estado já conhecido.
+    let result=await admin.rpc('envelope_shipping_queue_states',{p_customers:ids,p_day:scopeDay});
+    for(let attempt=1;result.error&&attempt<3;attempt++){
+      await new Promise(resolve=>setTimeout(resolve,attempt*400));
+      result=await admin.rpc('envelope_shipping_queue_states',{p_customers:ids,p_day:scopeDay});
+    }
+    if(result.error){
+      console.error('[envios] falha ao conferir o frete dos pacotinhos',result.error);
+      return;
+    }
     for(const row of result.data??[]) {
       const status=row.quote.status;
       if(status==='paid')freightStates.set(row.customer_id,'paid');
