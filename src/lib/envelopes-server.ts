@@ -89,7 +89,7 @@ export async function loadEnvelopePanel(customerId: string): Promise<EnvelopePan
   const ready: EnvelopeUnit[] = [];
   for (let from = 0; ; from += 500) {
     const result = await db.from("envelope_units").select(unitSelect).eq("customer_id", customerId)
-      .is("opened_at", null).eq("order.status", "paid").order("created_at", {ascending:false}).order("id").range(from, from + 499);
+      .is("opened_at", null).not("order_id", "is", null).eq("order.status", "paid").order("created_at", {ascending:false}).order("id").range(from, from + 499);
     if (result.error) throw result.error;
     ready.push(...result.data as unknown as EnvelopeUnit[]);
     if (result.data.length < 500) break;
@@ -104,7 +104,7 @@ export async function loadEnvelopePanel(customerId: string): Promise<EnvelopePan
     orders:orders.items, ordersTotal:orders.total, units:[...ready,...collection.items],
     collectionTotal:collection.total, hasShipping:ready.length > 0 || (shipping.count ?? 0) > 0, freight: freight.data, freights, checkoutFreight: freights[freightDays.indexOf(checkoutDay)] };
 }
-const unitSelect = "*,order:envelope_orders!inner(id,code,catalog_id,snapshot,amount_cents,quantity,status),logistics:logistics_pending(moved_at,shipment_id,shipping_date,cancelled_at,shipment:shipments(status,tracking_code))";
+const unitSelect = "*,order:envelope_orders(id,code,catalog_id,snapshot,amount_cents,quantity,status),logistics:logistics_pending(moved_at,shipment_id,shipping_date,cancelled_at,shipment:shipments(status,tracking_code))";
 export async function loadEnvelopeUnits(customerId: string, ids: string[]): Promise<EnvelopeUnit[]> {
   const {data,error} = await createAdminClient().from("envelope_units").select(unitSelect).eq("customer_id",customerId).in("id",ids);
   if (error) throw error;
