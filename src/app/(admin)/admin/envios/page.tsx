@@ -51,6 +51,12 @@ export default async function EnviosPage({
   let data: ShipmentPage = { rows: [], total: 0, page, pageSize: 10 };
   let migrationReady = true;
   let migrationFile = "0006_shipments.sql";
+  // Origem/webhook são independentes da fila: buscam em paralelo em vez de
+  // esperar a fila inteira carregar.
+  const originWebhookPromise = Promise.all([
+    getOrigin().then(value=>value!==null).catch(()=>false),
+    getWebhookSecret().then(value=>value!==null).catch(()=>false),
+  ]);
   try {
     const [queueResult,firstLabels]=await Promise.all([
       listShipmentQueue({periodFrom:date,periodTo:date,q}),
@@ -83,7 +89,7 @@ export default async function EnviosPage({
   }
 
   const [originReady, webhookActive] = migrationReady
-    ? await Promise.all([getOrigin().then(value=>value!==null),getWebhookSecret().then(value=>value!==null)])
+    ? await originWebhookPromise
     : [false, false];
 
   const itemMatches = migrationReady && itemQuery ? await findShipmentItems(unifiedShipmentRows(queue,data.rows),itemQuery,date) : null;
