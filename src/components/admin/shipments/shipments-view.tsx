@@ -5,10 +5,12 @@ import { PostponeShipmentSheet } from "@/components/admin/shipments/postpone-shi
 import {shipmentSearchKey} from "@/lib/shipment-item-search";
 import { unifiedShipmentRows, shipmentListSummary } from "@/lib/shipment-list";
 import { shipmentQueueIssues } from "@/lib/shipment-readiness";
+import { shippingNoticeLabel } from "@/lib/shipment-notice";
 import { useState, useTransition, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  Check,
   Loader2,
   TriangleAlert,
   MoreHorizontal,
@@ -121,6 +123,7 @@ export function ShipmentsView({
   const [itemSearch,setItemSearch] = useState(itemQuery);
   const matchingItems = itemMatches ? new Set(itemMatches) : null;
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [noticeSent, setNoticeSent] = useState<Record<string, string>>({});
   const [formOpen, setFormOpen] = useState(false);
   const [emitTarget, setEmitTarget] = useState<ShipmentQueueRow | null>(null);
   const [localTarget, setLocalTarget] = useState<ShipmentQueueRow | null>(null);
@@ -295,6 +298,7 @@ export function ShipmentsView({
           result.data.text,
           result.data.link,
         );
+        if (logged.ok) setNoticeSent((prev) => ({ ...prev, [shipment.id]: new Date().toISOString() }));
         if(popup)popup.location.href=result.data.link;else window.open(result.data.link,"_blank","noopener");
         router.refresh();
         if (!logged.ok) {
@@ -586,19 +590,23 @@ export function ShipmentsView({
                     <TableCell data-label="Ações" className="max-lg:col-span-2">
                       {shipment ? (
                         <div className="flex items-center gap-1">
-                          {shipment.delivery_method === "motoboy" ? <Button size="sm" variant="outline" onClick={()=>setDetail(shipment)}>Gerenciar entrega</Button> : <Button
+                          {shipment.delivery_method === "motoboy" ? <Button size="sm" variant="outline" onClick={()=>setDetail(shipment)}>Gerenciar entrega</Button> : (() => { const sentAt = noticeSent[shipment.id] ?? shipment.notice_sent_at; return <Button
                             size="sm"
-                            variant="outline"
+                            variant={sentAt ? "ghost" : "outline"}
                             onClick={() => notify(shipment)}
-                            disabled={busyId === shipment.id || !["released","posted","delivered"].includes(shipment.status)}
+                            disabled={busyId === shipment.id || !!sentAt || !["released","posted","delivered"].includes(shipment.status)}
+                            title={sentAt ? "Aviso já enviado. Para mandar de novo, use Reenviar ao cliente no menu." : undefined}
                           >
                             {busyId === shipment.id ? (
                               <Loader2 className="animate-spin" />
+                            ) : sentAt ? (
+                              <Check />
                             ) : null}
-                            Enviar ao cliente
-                          </Button>}
+                            {shippingNoticeLabel(sentAt)}
+                          </Button>; })()}
                           <DropdownMenu><DropdownMenuTrigger asChild><Button variant="ghost" size="icon" aria-label={`Ações do envio ${shipment.code}`}><MoreHorizontal /></Button></DropdownMenuTrigger><DropdownMenuContent align="end">
                             <DropdownMenuItem onClick={()=>setDetail(shipment)}>Ver detalhes</DropdownMenuItem>
+                            {shipment.delivery_method !== "motoboy" && (noticeSent[shipment.id] ?? shipment.notice_sent_at) && ["released","posted","delivered"].includes(shipment.status) && <DropdownMenuItem onClick={()=>notify(shipment)}>Reenviar ao cliente</DropdownMenuItem>}
                             {shipment.delivery_method !== "motoboy" && shipment.status !== "cancelled" && <DropdownMenuItem onClick={()=>sync(shipment)}>Sincronizar</DropdownMenuItem>}
                             {shipment.delivery_method !== "motoboy" && <DropdownMenuItem onClick={()=>print(shipment)}>Etiqueta PDF</DropdownMenuItem>}
                             {shipment.delivery_method !== "motoboy" && canPayShipment(shipment.status) && <DropdownMenuItem onClick={()=>pay(shipment)}>Pagar etiqueta</DropdownMenuItem>}

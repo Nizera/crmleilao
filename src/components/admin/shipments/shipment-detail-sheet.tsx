@@ -35,6 +35,7 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { formatPhoneBR } from "@/lib/customers";
+import { shippingNoticeLabel } from "@/lib/shipment-notice";
 import { formatDateBR, formatBRL } from "@/lib/lots";
 import {
   canCancelShipment,
@@ -366,7 +367,7 @@ export function ShipmentDetailSheet({
                 onClick={() => notify(shipment)}
               >
                 <MessageCircle />
-                Avisar cliente
+                {shipment.notice_sent_at ? shippingNoticeLabel(shipment.notice_sent_at).replace("Enviado", "Avisado") : "Avisar cliente"}
               </Button>
             )}
             {shipment.delivery_method !== "motoboy" && canCancelShipment(shipment.status) && (
