@@ -86,7 +86,7 @@ export async function attachLots<T extends { id: string; lots?: unknown }>(
 
   // Pedacos de 200: `.in()` com todos os ids da página estoura o limite de
   // URL quando o histórico cresce (ver `chunk`).
-  const results = await mapWithConcurrency(chunk(rows.map((row) => row.id), 200), 4, async (piece) =>
+  const resultsPromise = mapWithConcurrency(chunk(rows.map((row) => row.id), 200), 4, async (piece) =>
     admin
       .from("shipment_lots")
       .select("shipment_id, lots(id, code, title, auction_date)")
@@ -97,6 +97,16 @@ export async function attachLots<T extends { id: string; lots?: unknown }>(
     shipment_id: string;
     lots: { id: string; code: string; title: string; auction_date: string } | null;
   };
+  const attachChunksPromise = mapWithConcurrency(chunk(rows.map(row => row.id), 200), 4, async piece => {
+    const [issuesResult, storeResult] = await Promise.all([
+      admin.from("logistics_pending").select("id,code,title,quantity,shipment_id").in("shipment_id", piece),
+      admin.from('store_orders').select('id,code,shipment_id,items:store_order_items(name,quantity,delivery_kind)').in('shipment_id',piece),
+    ]);
+    if (issuesResult.error) throw new Error("Não foi possível carregar as reposições incluídas no envio.");
+    if (storeResult.error) throw new Error('Não foi possível carregar os produtos da loja no envio.');
+    return { issues: issuesResult.data ?? [], orders: storeResult.data ?? [] };
+  });
+  const [results, attachChunks] = await Promise.all([resultsPromise, attachChunksPromise]);
   const byShipment = new Map<string, { id: string; code: string; title: string; auction_date: string }[]>();
   for (const result of results) {
     if (result.error) {
@@ -112,15 +122,6 @@ export async function attachLots<T extends { id: string; lots?: unknown }>(
 
   const storeByShipment = new Map<string, NonNullable<Shipment['storeOrders']>>();
   const logisticsByShipment = new Map<string, NonNullable<Shipment['logisticsPending']>>();
-  const attachChunks = await mapWithConcurrency(chunk(rows.map(row => row.id), 200), 4, async piece => {
-    const [issuesResult, storeResult] = await Promise.all([
-      admin.from("logistics_pending").select("id,code,title,quantity,shipment_id").in("shipment_id", piece),
-      admin.from('store_orders').select('id,code,shipment_id,items:store_order_items(name,quantity,delivery_kind)').in('shipment_id',piece),
-    ]);
-    if (issuesResult.error) throw new Error("Não foi possível carregar as reposições incluídas no envio.");
-    if (storeResult.error) throw new Error('Não foi possível carregar os produtos da loja no envio.');
-    return { issues: issuesResult.data ?? [], orders: storeResult.data ?? [] };
-  });
   for (const { issues, orders } of attachChunks) {
     for (const issue of issues) logisticsByShipment.set(issue.shipment_id, [...(logisticsByShipment.get(issue.shipment_id) ?? []), issue]);
     for (const order of orders) storeByShipment.set(order.shipment_id,[...(storeByShipment.get(order.shipment_id) ?? []),order]);
@@ -357,7 +358,9 @@ export async function listShipmentQueue(params: {
   const freightStates = new Map<string, ShipmentFreightStatus>();
   const recipientWarnings = new Map<string, string[]>();
   const scopeDay=params.periodTo??params.periodFrom??storeDate;
-  await mapWithConcurrency(chunk(customerIds, 100), 2, async customerChunk => {
+  // Conferências independentes em paralelo: cadastro/pagamentos/frete,
+  // frete dos pacotinhos e vínculos de etiquetas não dependem entre si.
+  const customerChecks = mapWithConcurrency(chunk(customerIds, 100), 2, async customerChunk => {
     const [pending, charges, freight, recipients] = await Promise.all([
       admin.from("lots").select("customer_id,arremate_value,charge_id").in("customer_id", customerChunk).eq("status", "pending_payment").eq("shipping_date",scopeDay),
       admin.from("charges").select("id,customer_id,status,expires_at,freight_period,freight_amount").in("customer_id", customerChunk).in("status", ["pending", "in_process"]),
@@ -377,7 +380,7 @@ export async function listShipmentQueue(params: {
   });
 
   const envelopeCustomerIds = [...new Set(prizeCustomers.filter(p=>p.source_kind==='envelope').map(p=>p.customer_id))];
-  await mapWithConcurrency(chunk(envelopeCustomerIds,100), 4, async ids => {
+  const envelopeChecks = mapWithConcurrency(chunk(envelopeCustomerIds,100), 4, async ids => {
     // A conferência do frete dos pacotinhos refina o estado já lido de
     // shipping_freight_states; uma falha transitória do Supabase aqui não
     // pode derrubar a tela de Envios inteira. Tenta de novo e, se persistir,
@@ -399,6 +402,7 @@ export async function listShipmentQueue(params: {
     }
   });
   const lotIds = rows.map((row) => row.id);
+  const linksAndActive = (async () => {
   const linkChunks = await mapWithConcurrency(chunk(lotIds, 200), 4, async lotChunk => {
     const { data, error: linksError } = await admin
       .from("shipment_lots")
@@ -425,6 +429,9 @@ export async function listShipmentQueue(params: {
     return (active ?? []) as unknown as Shipment[];
   });
   const activeRows: Shipment[] = activeChunks.flat();
+  return { links, activeRows };
+  })();
+  const [, , { links, activeRows }] = await Promise.all([customerChecks, envelopeChecks, linksAndActive]);
 
   const lotToShipment = new Map<string, Shipment>();
   if (activeRows.length > 0) {
