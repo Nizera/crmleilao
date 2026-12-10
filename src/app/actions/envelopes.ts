@@ -137,3 +137,44 @@ export async function setEnvelopePublicAccessAction(enabled: boolean): Promise<A
     return {ok:true,data:null};
   } catch (e) {return errorResult(e);}
 }
+
+// Concessão gratuita de pacote prêmio (equipe): cria/vincula o item de
+// separação valor zero e libera os pacotes em "Para abrir", sem cobrança,
+// Pix ou frete. Idempotente pela chave da solicitação e pelo PEN.
+export async function grantEnvelopePacksAction(form: FormData): Promise<ActionResult<{ id: string }>> {
+  try {
+    const { profile } = await requireAdmin();
+    if (profile.role === "viewer") throw new Error("Seu perfil é somente leitura.");
+    const parsed = z.object({
+      customer_id: z.uuid(),
+      catalog_id: z.enum(["lendas", "estrelas", "desafiante"]),
+      quantity: z.coerce.number().int().min(1).max(10),
+      shipping_date: z.iso.date(),
+      reason: z.string().trim().min(1).max(2000),
+      logistics_id: z.uuid().optional(),
+      request_key: z.uuid().optional(),
+    }).parse({
+      customer_id: form.get("customer_id"),
+      catalog_id: form.get("catalog_id"),
+      quantity: form.get("quantity"),
+      shipping_date: form.get("shipping_date"),
+      reason: form.get("reason"),
+      logistics_id: form.get("logistics_id") || undefined,
+      request_key: form.get("request_key") || undefined,
+    });
+    const { data, error } = await createAdminClient().rpc("grant_envelope_packs", {
+      p_actor: profile.id,
+      p_request: parsed.request_key ?? crypto.randomUUID(),
+      p_customer: parsed.customer_id,
+      p_catalog: parsed.catalog_id,
+      p_quantity: parsed.quantity,
+      p_shipping_date: parsed.shipping_date,
+      p_reason: parsed.reason,
+      p_logistics: parsed.logistics_id ?? null,
+    });
+    if (error) throw new Error(error.message);
+    refresh();
+    revalidatePath("/admin/pendencias");
+    return { ok: true, data: { id: String(data) } };
+  } catch (e) { return errorResult(e); }
+}

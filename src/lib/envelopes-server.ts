@@ -91,7 +91,7 @@ export async function loadEnvelopePanel(customerId: string): Promise<EnvelopePan
     const result = await db.from("envelope_units").select(unitSelect).eq("customer_id", customerId)
       .is("opened_at", null).not("order_id", "is", null).eq("order.status", "paid").order("created_at", {ascending:false}).order("id").range(from, from + 499);
     if (result.error) throw result.error;
-    ready.push(...result.data as unknown as EnvelopeUnit[]);
+    ready.push(...normalizeUnits(result.data as unknown as EnvelopeUnit[]));
     if (result.data.length < 500) break;
   }
   const [orders, collection, shipping] = await Promise.all([
@@ -102,17 +102,22 @@ export async function loadEnvelopePanel(customerId: string): Promise<EnvelopePan
   if (shipping.error) throw shipping.error;
   return { enabled: access.sales_enabled, pilot: access.pilot_only, catalog: catalog.data,
     orders:orders.items, ordersTotal:orders.total, units:[...ready,...collection.items],
-    collectionTotal:collection.total, hasShipping:ready.length > 0 || (shipping.count ?? 0) > 0, freight: freight.data, freights, checkoutFreight: freights[freightDays.indexOf(checkoutDay)] };
+    collectionTotal:collection.total, hasShipping:ready.some(unit => !unit.order?.admin_grant_batch) || (shipping.count ?? 0) > 0, freight: freight.data, freights, checkoutFreight: freights[freightDays.indexOf(checkoutDay)] };
 }
-const unitSelect = "*,order:envelope_orders(id,code,catalog_id,snapshot,amount_cents,quantity,status),logistics:logistics_pending(moved_at,shipment_id,shipping_date,cancelled_at,shipment:shipments(status,tracking_code))";
+const unitSelect = "*,order:envelope_orders(id,code,catalog_id,snapshot,amount_cents,quantity,status,admin_grant_batch,grant_logistics:logistics_pending!envelope_orders_grant_logistics_id_fkey(moved_at,shipment_id,shipping_date,cancelled_at,shipment:shipments(status,tracking_code))),logistics:logistics_pending(moved_at,shipment_id,shipping_date,cancelled_at,shipment:shipments(status,tracking_code))";
+// Pacote prêmio: a separação é o PEN replacement vinculado à concessão.
+function normalizeUnits(units: EnvelopeUnit[]): EnvelopeUnit[] {
+  return units.map(unit => ({ ...unit,
+    logistics: unit.logistics ?? unit.order?.grant_logistics ?? null }));
+}
 export async function loadEnvelopeUnits(customerId: string, ids: string[]): Promise<EnvelopeUnit[]> {
   const {data,error} = await createAdminClient().from("envelope_units").select(unitSelect).eq("customer_id",customerId).in("id",ids);
   if (error) throw error;
-  return data as unknown as EnvelopeUnit[];
+  return normalizeUnits(data as unknown as EnvelopeUnit[]);
 }
 export async function loadEnvelopeOrdersPage(customerId: string, offset: number) {
   const {data,error,count} = await createAdminClient().from("envelope_orders").select("*",{count:"exact"})
-    .eq("customer_id",customerId).order("created_at",{ascending:false}).order("id").range(offset,offset+19);
+    .eq("customer_id",customerId).is("admin_grant_batch",null).order("created_at",{ascending:false}).order("id").range(offset,offset+19);
   if (error) throw error;
   return {items:data as EnvelopeOrder[],total:count ?? 0};
 }
@@ -123,7 +128,7 @@ export async function loadEnvelopeCollectionPage(customerId: string, offset: num
   if (term) query = query.or(`player.ilike.%${term}%,rarity.ilike.%${term}%`);
   const {data,error,count} = await query.order("opened_at",{ascending:false}).order("id").range(offset,offset+23);
   if (error) throw error;
-  return {items:data as unknown as EnvelopeUnit[],total:count ?? 0};
+  return {items:normalizeUnits(data as unknown as EnvelopeUnit[]),total:count ?? 0};
 }
 
 export async function reconcileEnvelopePayments(budget = 10000) {

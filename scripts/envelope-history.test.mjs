@@ -12,7 +12,7 @@ function server() {
       select(fields,opts){head=!!opts?.head;return q},
       eq(){return q},not(){return q},or(){return q},
       is(key){if(key==="opened_at")ready=true;return q},
-      order(){return q},range(a,b){offset=a;end=b;return q},
+      order(){return q},limit(){return q},range(a,b){offset=a;end=b;return q},
       single:async()=>({data:table==="envelope_settings"?{enabled:true}:[],error:null}),
       then(resolve) {
         calls.push({table,offset,end,ready});
@@ -25,7 +25,7 @@ function server() {
   const exports={};vm.runInNewContext(compile("src/lib/envelopes-server.ts"),{exports,require:n=>({
     "@/lib/supabase/admin":{createAdminClient:()=>db},
     "@/lib/envelope-access-server":{requireEnvelopeAccess:async()=>({sales_enabled:true})},
-    "@/lib/lots":{nextShippingDate:()=>""},"@/lib/dates":{spToday:()=>""},
+    "@/lib/lots":{nextShippingDate:()=>"2026-12-15",shippingDateForReceivedDate:()=>"2026-12-15"},"@/lib/dates":{spToday:()=>""},
   }[n]??{}),Date,AbortSignal});
   return {exports,calls};
 }
@@ -45,3 +45,4 @@ test("mesclar resultado repetido mantém uma única unidade e preserva históric
  const once=ex.mergeEnvelopeUnits(current,opened), twice=ex.mergeEnvelopeUnits(once,opened);
  assert.equal(twice.length,2);assert.equal(twice[0].opened_at,"now");assert.equal(twice[1].id,"b");
 });
+

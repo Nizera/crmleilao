@@ -23,4 +23,6 @@ export type LogisticsPending = {
   tracking_code: string | null;
   state: LogisticsState;
   created_at: string;
+  envelope_grant_order_id?: string | null;
+  envelope_grant_catalog_id?: string | null;
 };

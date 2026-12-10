@@ -7,8 +7,10 @@ export type EnvelopeOrder = {
   paid_at: string | null; created_at: string; fee_cents: number; refunded_cents: number;
   freight_cents?: number;
   shipping_date?: string | null;
+  admin_grant_batch?: string | null;
+  grant_logistics_id?: string | null;
 };
-export type EnvelopeUnit = { id: string; order_id: string | null; customer_id: string; sequence: number; player: string | null; rarity: string | null; opened_at: string | null; logistics_id: string | null; created_at: string; order: Pick<EnvelopeOrder, "id" | "code" | "catalog_id" | "snapshot" | "amount_cents" | "quantity" | "status"> | null; logistics?: { moved_at: string | null; shipment_id: string | null; shipping_date: string; cancelled_at: string | null; shipment?: { status: string; tracking_code: string | null } | null } | null };
+export type EnvelopeUnit = { id: string; order_id: string | null; customer_id: string; sequence: number; player: string | null; rarity: string | null; opened_at: string | null; logistics_id: string | null; created_at: string; order: (Pick<EnvelopeOrder, "id" | "code" | "catalog_id" | "snapshot" | "amount_cents" | "quantity" | "status" | "admin_grant_batch"> & { grant_logistics?: EnvelopeUnit["logistics"] }) | null; logistics?: { moved_at: string | null; shipment_id: string | null; shipping_date: string; cancelled_at: string | null; shipment?: { status: string; tracking_code: string | null } | null } | null };
 export type EnvelopeFreight = { status: "included" | "paid" | "existing" | "awaiting" | "due"; amount_cents: number; order_id?: string | null; shipping_date: string };
 export type EnvelopePanelState = { collectionTotal?: number; ordersTotal?: number; hasShipping?: boolean; enabled: boolean; pilot?: boolean; catalog: EnvelopeCatalog[]; orders: EnvelopeOrder[]; units: EnvelopeUnit[]; freight: EnvelopeFreight; freights?: EnvelopeFreight[]; checkoutFreight?: EnvelopeFreight; };
 export const envelopeMoney = (cents: number) => (cents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -26,7 +28,7 @@ export function envelopeDelivery(unit: EnvelopeUnit) {
   return unit.logistics?.moved_at ? "Na sua caixa" : "A separar";
 }
 
-export const envelopeUnitOrigin = (unit: EnvelopeUnit) => unit.order?.code ?? "Prêmio sorteio live";
+export const envelopeUnitOrigin = (unit: EnvelopeUnit) => unit.order?.admin_grant_batch ? "Pacote prêmio" : unit.order?.code ?? "Prêmio sorteio live";
 
 export function mergeEnvelopeUnits(current: EnvelopeUnit[], incoming: EnvelopeUnit[]) {
   const updates = new Map(incoming.map(unit => [unit.id, unit]));
