@@ -2,6 +2,7 @@ import "server-only";
 
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import { supabaseSecretKey, supabaseUrl } from "./env";
+import { supabaseTimeoutFetch } from "./timeout-fetch";
 
 /**
  * Cliente com a service role key: IGNORA RLS.
@@ -12,5 +13,6 @@ import { supabaseSecretKey, supabaseUrl } from "./env";
 export function createAdminClient() {
   return createSupabaseClient(supabaseUrl(), supabaseSecretKey(), {
     auth: { persistSession: false, autoRefreshToken: false },
+    global: { fetch: supabaseTimeoutFetch },
   });
 }

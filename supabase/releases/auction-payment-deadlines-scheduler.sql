@@ -25,6 +25,6 @@ select cron.schedule('ocdl-auction-payment-deadlines','* * * * *', $job$
     (select decrypted_secret from vault.decrypted_secrets where name='ocdl_raffle_cron_secret' limit 1),
     'sha256'),'hex')),
   timeout_milliseconds := 55000
- ) where exists(select 1 from public.lots where status='pending_payment' and arremate_value>0 and payment_due_at is not null and ((payment_due_at<=now() and (payment_expiry_retry_at is null or payment_expiry_retry_at<=now())) or (payment_due_at>now() and ((payment_due_at<=now()+interval '12 hours' and payment_reminded_at is null) or (payment_due_at<=now()+interval '2 hours' and payment_last_warning_at is null)))));
+ ) where exists(select 1 from public.lots where status='pending_payment' and arremate_value>0 and not exists(select 1 from public.customers cu where cu.id=lots.customer_id and cu.warning_exempt) and payment_due_at is not null and ((payment_due_at<=now() and (payment_expiry_retry_at is null or payment_expiry_retry_at<=now())) or (payment_due_at>now() and ((payment_due_at<=now()+interval '12 hours' and payment_reminded_at is null) or (payment_due_at<=now()+interval '2 hours' and payment_last_warning_at is null)))));
 $job$);
 commit;

@@ -1,6 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { supabasePublishableKey, supabaseUrl } from "./env";
+import { supabaseTimeoutFetch } from "./timeout-fetch";
 
 /**
  * Refresca la sessão de Supabase no proxy (Next 16: substituto do middleware).
@@ -14,6 +15,7 @@ export async function refreshSession(
 ) {
   let sessionResponse = response;
   const supabase = createServerClient(supabaseUrl(), supabasePublishableKey(), {
+    global: { fetch: supabaseTimeoutFetch },
     cookies: {
       getAll() {
         return request.cookies.getAll();
@@ -39,7 +41,13 @@ export async function refreshSession(
     },
   });
 
-  const { data: { user } } = await supabase.auth.getUser();
+  // getClaims valida o JWT localmente (chave assimétrica ES256, JWKS em
+  // cache no processo) e só chama o Auth para refresh quando o token está
+  // para expirar. getUser batia no Auth a cada navegação e, com a camada
+  // HTTP do Supabase saturada, derrubava o painel de todos os clientes.
+  // A autorização continua no DAL/RLS; aqui só decidimos redirect.
+  const { data, error } = await supabase.auth.getClaims();
+  const user = !error && data?.claims?.sub ? { id: data.claims.sub } : null;
 
   return { response: sessionResponse, user };
 }
