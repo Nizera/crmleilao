@@ -52,15 +52,17 @@ function customerAccessState(value:unknown):{warning_count:number;blocked_at:str
  * Usuário autenticado (qualquer um dos dois fluxos).
  * Retorna null quando não há sessão válida.
  *
- * Usa `getUser()` (valida o token no servidor) e não `getSession()`
- * (que apenas decodifica o cookie).
+ * Usa `getClaims()` (valida a assinatura do JWT localmente com a chave
+ * assimétrica do projeto) e não `getSession()` (que apenas decodifica o
+ * cookie) nem `getUser()` (que chama o Auth a cada página e derrubava o
+ * painel quando a camada HTTP do Supabase saturava). Quem usa só precisa
+ * do id; a autorização de perfil continua nas queries com RLS abaixo.
  */
 export const getAuthUser = cache(async (): Promise<User | null> => {
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  return user;
+  const { data, error } = await supabase.auth.getClaims();
+  if (error || !data?.claims?.sub) return null;
+  return { id: data.claims.sub, email: data.claims.email } as User;
 });
 
 /**
