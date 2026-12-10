@@ -81,6 +81,18 @@ export function nextShippingDate(isoDate: string, weekday = 2): string {
   return date.toISOString().slice(0, 10);
 }
 
+/** Data de envio imediatamente anterior a `isoDate` (estritamente antes). */
+export function previousShippingDate(isoDate: string, weekday = 2): string {
+  const [y, m, d] = isoDate.split("-").map(Number);
+  if (!y || !m || !d) return isoDate;
+  const target = Math.min(6, Math.max(0, Math.trunc(weekday)));
+  const date = new Date(Date.UTC(y, m - 1, d));
+  let delta = (date.getUTCDay() - target + 7) % 7;
+  if (delta === 0) delta = 7;
+  date.setUTCDate(date.getUTCDate() - delta);
+  return date.toISOString().slice(0, 10);
+}
+
 /**
  * Data de envio de um item recebido/ganho em `isoDate`.
  * Na véspera do dia de envio (segunda, para envio na terça) o item não entra

@@ -45,7 +45,7 @@ test('alterar envio: antecipa e adia com proteções, auditoria e frete', async 
         shipping_date date, created_at timestamptz default now(), updated_at timestamptz default now());
       create table store_order_items(id uuid primary key, order_id uuid, delivery_kind text);
       create table envelope_orders(id uuid primary key, customer_id uuid, shipping_date date, status text);
-      create table envelope_units(id uuid primary key, logistics_id uuid, order_id uuid);
+      create table envelope_units(id uuid primary key, logistics_id uuid, order_id uuid, customer_id uuid);
       create table shipment_freight_obligations(id uuid primary key default gen_random_uuid(),
         customer_id uuid, shipping_date date, status text, origin_modality text,
         updated_at timestamptz default now(), created_at timestamptz default now());
@@ -61,7 +61,10 @@ test('alterar envio: antecipa e adia com proteções, auditoria e frete', async 
     const migration = await readFile(
       'supabase/migrations/20261209223000_alterar_envio_antecipar.sql', 'utf8');
     await db.exec(migration);
-    await db.exec(migration); // idempotente
+    const retest = await readFile(
+      'supabase/migrations/20261209234500_alterar_envio_reteste.sql', 'utf8');
+    await db.exec(retest);
+    await db.exec(retest); // idempotente
 
     await db.query('insert into customers values ($1), ($2)', [c1, c2]);
     await db.query(
@@ -84,7 +87,7 @@ test('alterar envio: antecipa e adia com proteções, auditoria e frete', async 
       `insert into logistics_pending(id, code, customer_id, source_kind, shipping_date, moved_at, moved_by)
        values ($1,'PAC-1',$2,'envelope',$3::date,now(),$2)`, [envelope, c2, TO]);
     await db.query('insert into envelope_orders values ($1,$2,$3::date,$4)', [envOrder, c2, TO, 'paid']);
-    await db.query('insert into envelope_units values ($1,$2,$3)', [id(), envelope, envOrder]);
+    await db.query('insert into envelope_units values ($1,$2,$3,$4)', [id(), envelope, envOrder, c2]);
     await db.query(
       `insert into store_orders(id, code, customer_id, payment_status, fulfillment_status, shipping_date, boxed_at, handled_by)
        values ($1,'LJ-1',$2,'paid','processing',$3::date,now(),$2)`, [store, c2, TO]);
@@ -178,6 +181,61 @@ test('alterar envio: antecipa e adia com proteções, auditoria e frete', async 
     await db.query("update lots set shipping_date='2020-01-14' where id=$1", [lotFree]);
     await db.exec('set role authenticated');
     await assert.rejects(change([lotFree], [], [], 'anticipate', '2020-01-07'), /encerrado/);
+    // Reteste dos erros históricos: staff=false, duplicata, cancelado,
+    // adiar para o passado, auditoria completa.
+    await db.exec("set role authenticated; select set_config('test.staff','false',false)");
+    await assert.rejects(change([lotFree], [], [], 'postpone', TO), /Acesso negado/);
+    await db.exec("select set_config('test.staff','true',false)");
+    await assert.rejects(change([lotFree, lotFree], [], [], 'postpone', TO), /1 a 100 itens diferentes/);
+    await assert.rejects(change([lotFree], [], [], 'postpone', '2020-01-14'), /data de envio futura/);
+    const cancelled = id();
+    await db.exec('reset role');
+    await db.query(
+      `insert into logistics_pending(id, code, customer_id, source_kind, shipping_date, cancelled_at)
+       values ($1,'PEN-CANC',$2,'raffle',$3::date,now())`, [cancelled, c1, TO]);
+    await db.exec('set role authenticated');
+    await assert.rejects(change([], [cancelled], [], 'postpone', '2099-12-01'), /não pode ter o envio alterado/);
+    await db.exec('reset role');
+    const auditFull = (await db.query(
+      `select reason, responsible_name, created_by from report_shipment_postponements
+        where direction='anticipate' limit 1`)).rows[0];
+    assert.equal(auditFull.reason, 'Cliente pediu para juntar no envio');
+    assert.equal(auditFull.responsible_name, 'Daniel');
+    assert.ok(auditFull.created_by);
+
+    // Snapshot malformado não trava; frete reserved acompanha; pacotinho de
+    // outro dono é recusado sem alterar nada.
+    await db.exec('reset role');
+    const shipBad = id(), lotBad = id(), lotReserved = id(), envOther = id(), envOrderOther = id(), c3 = id();
+    await db.query(
+      `insert into shipments(id, code, customer_id, batch_date, status, content_snapshot)
+       values ($1,'E-BAD',$2,$3::date,'released','{"lots":"quebrado"}'::jsonb)`, [shipBad, c1, TO]);
+    await db.query('insert into customers values ($1)', [c3]);
+    await db.query(
+      `insert into lots(id, code, customer_id, status, shipping_date, auction_date, moved_at)
+       values ($1,'L-BAD',$2,'paid',$3::date,'2099-11-09',now()),
+              ($4,'L-RES',$5,'paid',$3::date,'2099-11-09',null)`, [lotBad, c1, TO, lotReserved, c3]);
+    await db.query('insert into shipment_lots values ($1,$2)', [shipBad, lotBad]);
+    await db.query(
+      `insert into shipment_freight_obligations(customer_id, shipping_date, status, origin_modality)
+       values ($1,$2::date,'reserved','auction')`, [c3, TO]);
+    await db.query(
+      `insert into logistics_pending(id, code, customer_id, source_kind, shipping_date)
+       values ($1,'PAC-OUTRO',$2,'envelope',$3::date)`, [envOther, c1, TO]);
+    await db.query('insert into envelope_orders values ($1,$2,$3::date,$4)', [envOrderOther, c2, TO, 'paid']);
+    await db.query('insert into envelope_units values ($1,$2,$3,$4)', [id(), envOther, envOrderOther, c2]);
+    await db.exec('set role authenticated');
+    await assert.rejects(change([], [envOther], [], 'postpone', '2099-12-01'), /outro cliente/);
+    const badResult = (await change([lotBad, lotReserved], [], [], 'anticipate', FROM, id())).rows[0].result;
+    assert.equal(badResult.changed, 2);
+    await db.exec('reset role');
+    assert.equal(await scalar('select status from shipments where id=$1', [shipBad]), 'released');
+    assert.equal(await scalar('select shipping_date::text from lots where id=$1', [lotBad]), FROM);
+    assert.equal(await scalar('select moved_at from lots where id=$1', [lotBad]), null);
+    assert.equal(await scalar(
+      `select shipping_date::text from shipment_freight_obligations
+        where customer_id=$1 and status='reserved'`, [c3]), FROM);
+    await db.exec('set role authenticated');
     await db.exec('reset role; set role anon');
     await assert.rejects(change([lotFree], [], [], 'postpone', TO), /permission denied/);
     void PREV;
