@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { Plus, Search } from "lucide-react";
 import { toast } from "sonner";
 import { createLogisticsPendingAction, handleLogisticsPendingAction } from "@/app/actions/logistics-pending";
+import { grantEnvelopePacksAction } from "@/app/actions/envelopes";
 import { searchShipmentCustomers } from "@/app/actions/shipments";
 import type { Customer } from "@/lib/dal";
 import { LOGISTICS_STATES, type LogisticsPending } from "@/lib/logistics-pending";
@@ -45,9 +46,14 @@ export function LogisticsPendingView({ rows, total, page, q, status, canWrite, m
     const form = new FormData(event.currentTarget);
     form.set("customer_id", customer.id);
     startTransition(async () => {
-      const result = await createLogisticsPendingAction(form);
+      const catalog = String(form.get("catalog_id") ?? "");
+      const result = catalog
+        ? await grantEnvelopePacksAction(form)
+        : await createLogisticsPendingAction(form);
       if (!result.ok) return void toast.error(result.error);
-      toast.success("Pendência registrada sem cobrança.");
+      toast.success(catalog
+        ? "Pacote prêmio liberado na coleção do cliente, sem cobrança nem frete."
+        : "Pendência registrada sem cobrança.");
       setOpen(false); setCustomer(null); setMatches([]); setCustomerQuery("");
       router.refresh();
     });
@@ -90,6 +96,12 @@ export function LogisticsPendingView({ rows, total, page, q, status, canWrite, m
             <Button variant="outline" size="sm" disabled={pending} onClick={() => handle(row.id, row.moved_at ? "reopen" : "box")}>{row.moved_at ? "Voltar para separação" : "Colocar na caixa"}</Button>
             <Button variant="ghost" size="sm" disabled={pending} onClick={() => { if (window.confirm("Cancelar esta pendência? Ela deixará a fila de separação, mantendo o histórico.")) handle(row.id, "cancel"); }}>Cancelar pendência</Button>
           </div>
+          {row.envelope_grant_order_id
+            ? <p className="text-sm text-muted-foreground">Pacote prêmio já liberado em “Para abrir” na coleção do cliente (sem cobrança).</p>
+            : <form className="flex flex-wrap items-end gap-2" onSubmit={event => { event.preventDefault(); const form = new FormData(event.currentTarget); form.set("customer_id", row.customer_id); form.set("quantity", String(row.quantity)); form.set("shipping_date", row.shipping_date); form.set("reason", row.reason); form.set("logistics_id", row.id); startTransition(async () => { const result = await grantEnvelopePacksAction(form); if (!result.ok) return void toast.error(result.error); toast.success("Pacote prêmio liberado na coleção do cliente, sem cobrança nem frete."); router.refresh(); }); }}>
+                <label className="text-xs">Pacote prêmio para abrir<select className="mt-1 block h-9 rounded-md border bg-background px-2 text-sm" name="catalog_id" defaultValue="lendas"><option value="lendas">Lendas</option><option value="estrelas">Estrelas</option><option value="desafiante">Desafiante</option></select></label>
+                <Button type="submit" variant="outline" size="sm" disabled={pending || row.quantity > 10}>Liberar na coleção</Button>
+              </form>}
           <form className="flex flex-wrap items-end gap-2" onSubmit={event => { event.preventDefault(); handle(row.id, "reschedule", String(new FormData(event.currentTarget).get("day"))); }}>
             <label className="text-xs">Reagendar envio<Input className="mt-1 w-40" type="date" name="day" defaultValue={row.shipping_date} required disabled={pending} /></label>
             <Button type="submit" variant="outline" size="sm" disabled={pending}>Reagendar</Button>
@@ -117,6 +129,15 @@ export function LogisticsPendingView({ rows, total, page, q, status, canWrite, m
         </form>
         <form onSubmit={save} className="space-y-4">
           <label className="block space-y-1 text-sm">Item / figurinhas<Input name="title" maxLength={160} required placeholder="Ex.: Messi bronze que faltou no pacote" /></label>
+          <label className="block space-y-1 text-sm">Pacote prêmio para abrir na coleção (opcional)
+            <select className="h-9 w-full rounded-md border bg-background px-2 text-sm" name="catalog_id" defaultValue="">
+              <option value="">Não é pacote prêmio</option>
+              <option value="lendas">Lendas</option>
+              <option value="estrelas">Estrelas</option>
+              <option value="desafiante">Desafiante</option>
+            </select>
+            <span className="block text-xs text-muted-foreground">Com pacote prêmio, a quantidade vira pacotes fechados em “Para abrir” e este item segue para separação, sem cobrança nem frete. Máximo de 10 pacotes.</span>
+          </label>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <label className="space-y-1 text-sm">Quantidade<Input name="quantity" type="number" min={1} max={999} defaultValue={1} required /></label>
             <label className="min-w-0 space-y-1 text-sm">Envio previsto<Input name="shipping_date" type="date" defaultValue={defaultDate} required /></label>
