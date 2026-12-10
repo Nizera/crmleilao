@@ -13,10 +13,18 @@ export default async function ClientEnvelopesPage({ searchParams }: {
   searchParams: Promise<{ modo?: string }>;
 }) {
   const { customer } = await requireCustomer();
-  const access = await getEnvelopeAccess(customer.id);
+  // Acesso e simulação são independentes: em paralelo. allSettled preserva a
+  // precedência anterior (sem acesso = notFound, mesmo se a simulação falhar).
+  const [accessResult, simulationResult] = await Promise.allSettled([
+    getEnvelopeAccess(customer.id),
+    canUseEnvelopeSimulation(customer.id),
+  ]);
+  if (accessResult.status === "rejected") throw accessResult.reason;
+  const access = accessResult.value;
   if (!access.allowed) notFound();
+  if (simulationResult.status === "rejected") throw simulationResult.reason;
   const mode = (await searchParams).modo;
-  const adminSimulation = await canUseEnvelopeSimulation(customer.id);
+  const adminSimulation = simulationResult.value;
   const demo = (adminSimulation && !["real","compra"].includes(mode ?? "")) ||
     (process.env.NODE_ENV !== "production" && mode === "teste");
 

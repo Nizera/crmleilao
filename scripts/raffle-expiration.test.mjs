@@ -61,3 +61,18 @@ test('agendamento exige segredo correto antes de consultar ou cancelar pagamento
   assert.equal((await GET(signed(timestamp, 'invalid'))).status, 401);
   assert.equal(runs, 2);
 });
+
+test('cron sem nada reconciliado não revalida páginas; com itens, revalida', async () => {
+  let checked = 0; const revalidated = [];
+  const env = { CRON_SECRET: 'fixture-secret' };
+  const { GET } = load('src/app/api/cron/raffle-expiration/route.ts', {
+    'node:crypto': crypto, 'next/cache': { revalidatePath: (...args) => revalidated.push(args) },
+    '@/lib/raffles-server': { reconcileRafflePayments: async () => ({ checked, failed: 0 }) },
+  }, { process: { env } });
+  const call = () => GET(new Request('https://example.invalid', { headers: { authorization: `Bearer ${env.CRON_SECRET}` } }));
+  assert.equal((await call()).status, 200);
+  assert.deepEqual(revalidated, []);
+  checked = 2;
+  assert.equal((await call()).status, 200);
+  assert.deepEqual(revalidated, [['/painel/rifas', 'layout'], ['/admin/rifa', 'layout']]);
+});
