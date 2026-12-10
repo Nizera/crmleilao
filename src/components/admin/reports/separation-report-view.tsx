@@ -22,7 +22,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { formatPhoneBR } from "@/lib/customers";
-import { formatDateBR, lotImageUrl, LOT_STATUS_LABELS, nextShippingDate } from "@/lib/lots";
+import { formatDateBR, lotImageUrl, LOT_STATUS_LABELS, nextShippingDate, previousShippingDate } from "@/lib/lots";
 import type { SeparationAddress, SeparationReport } from "@/lib/reports-server";
 import { WEEKDAY_LABELS_FULL } from "@/lib/settings";
 import { isoDayAdd, spDayOf, spTimeOf } from "@/lib/dates";
@@ -194,8 +194,10 @@ export function SeparationReportView({ initialDate, initialReport, readOnly = fa
   const selectedShippingDates = selectedPostponableItems.map(item => item.shippingDate).filter((d): d is string => Boolean(d)).sort();
   const earliestSelectedDate = selectedShippingDates[0] ?? (date !== ALL ? date : spDayOf(new Date().toISOString()));
   const latestSelectedDate = selectedShippingDates.at(-1) ?? earliestSelectedDate;
-  const postponeDateOptions = [1, 2, 3, 4].reduce<string[]>((acc) => [...acc, nextShippingDate(acc.at(-1) ?? latestSelectedDate)], []);
-  const anticipateDateOptions = [1, 2, 3, 4].map(weeks => isoDayAdd(nextShippingDate(isoDayAdd(earliestSelectedDate, -7)), -7 * (weeks - 1)));
+  const todayIso = spDayOf(new Date().toISOString());
+  const postponeBase = latestSelectedDate > todayIso ? latestSelectedDate : todayIso;
+  const postponeDateOptions = [1, 2, 3, 4].reduce<string[]>((acc) => [...acc, nextShippingDate(acc.at(-1) ?? postponeBase)], []);
+  const anticipateDateOptions = [1, 2, 3, 4].reduce<string[]>((acc) => [...acc, previousShippingDate(acc.at(-1) ?? earliestSelectedDate)], []);
   const changeDateOptions = changeDirection === "postpone" ? postponeDateOptions : anticipateDateOptions;
   const effectiveTargetDate = changeDateOptions.includes(changeTargetDate) ? changeTargetDate : (changeDateOptions[0] ?? "");
 
@@ -522,7 +524,7 @@ export function SeparationReportView({ initialDate, initialReport, readOnly = fa
                   })}>{order.fulfillment_status==='awaiting'?'Iniciar separação':'Colocar na caixa do cliente'}</Button>}
                 </div>)}
                 {customer.logisticsPending.map(issue => <div key={issue.id} className="mb-3 rounded-md border border-amber-500/40 p-3 break-inside-avoid">
-                  <p className="flex items-center gap-2 text-sm font-semibold">{!readOnly && !issue.dispatched && <input type="checkbox" aria-label={`Selecionar ${issue.source_kind === "raffle" ? "prêmio" : issue.source_kind === "envelope" ? "pacotinho" : "pendência"} ${issue.code} para movimentação ou adiamento`} checked={selectedIds.includes(`issue:${issue.id}`)} disabled={isPending} onChange={event => setSelectedIds(current => event.target.checked ? [...new Set([...current, `issue:${issue.id}`])] : current.filter(id => id !== `issue:${issue.id}`))} className="size-4 shrink-0 print:hidden" />}{issue.source_kind === "raffle" ? "Prêmio de rifa" : issue.source_kind === "envelope" ? "Pacotinho" : "Pendência logística — sem cobrança"} · {issue.code}</p>
+                  <p className="flex items-center gap-2 text-sm font-semibold">{!readOnly && !issue.dispatched && <input type="checkbox" aria-label={`Selecionar ${issue.source_kind === "raffle" ? "prêmio" : issue.source_kind === "envelope" ? "pacotinho" : "pendência"} ${issue.code} para movimentação ou alteração de envio`} checked={selectedIds.includes(`issue:${issue.id}`)} disabled={isPending} onChange={event => setSelectedIds(current => event.target.checked ? [...new Set([...current, `issue:${issue.id}`])] : current.filter(id => id !== `issue:${issue.id}`))} className="size-4 shrink-0 print:hidden" />}{issue.source_kind === "raffle" ? "Prêmio de rifa" : issue.source_kind === "envelope" ? "Pacotinho" : "Pendência logística — sem cobrança"} · {issue.code}</p>
                   {date === ALL && <p className="mt-1 text-xs text-muted-foreground">{shippingLabel(issue.shippingDate)}</p>}
                   <p className="mt-1 break-words text-sm">{issue.quantity} × {issue.title}</p>
                   <p className="mt-1 whitespace-pre-wrap break-words text-xs">Motivo: {issue.reason}</p>
@@ -539,7 +541,7 @@ export function SeparationReportView({ initialDate, initialReport, readOnly = fa
                     <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 bg-muted/40 px-3 py-1.5 print:bg-transparent">
                       <p className="flex min-w-0 flex-1 items-center gap-2 break-words text-sm">
                         {!readOnly && lot.status === "paid" && !lot.dispatched && (
-                          <input type="checkbox" aria-label={`Selecionar lote ${lot.code} para movimentação ou adiamento`} checked={selectedIds.includes(lot.id)} disabled={isPending} onChange={(event) => setSelectedIds((current) => event.target.checked ? [...new Set([...current, lot.id])] : current.filter((id) => id !== lot.id))} className="size-4 shrink-0 print:hidden" />
+                          <input type="checkbox" aria-label={`Selecionar lote ${lot.code} para movimentação ou alteração de envio`} checked={selectedIds.includes(lot.id)} disabled={isPending} onChange={(event) => setSelectedIds((current) => event.target.checked ? [...new Set([...current, lot.id])] : current.filter((id) => id !== lot.id))} className="size-4 shrink-0 print:hidden" />
                         )}
                         {(lot.movedAt || lot.dispatched) && (
                           <span className="rounded border px-1.5 py-0.5 text-[10px] ">{lot.movedAt ? "Movimentado" : "Já enviado"}</span>
@@ -566,7 +568,7 @@ export function SeparationReportView({ initialDate, initialReport, readOnly = fa
                     {(lot.movedItems.length > 0 || lot.description?.trim() || lot.notes?.trim()) && (
                       <div className="grid gap-1 px-3 py-2 text-xs print:text-black">
                         {lot.movedItems.length > 0 ? (
-                          <p className="whitespace-pre-wrap break-words"><span className="font-semibold">Movimentado:</span> {lot.movedItems.join(", ")}</p>
+                          <p className="whitespace-pre-wrap break-words"><span className="font-semibold">{lot.movedAt ? "Movimentado:" : "Itens:"}</span> {lot.movedItems.join(", ")}</p>
                         ) : lot.description?.trim() ? (
                           <p className="whitespace-pre-wrap break-words">
                             <span className="font-semibold">Descrição:</span>{" "}
