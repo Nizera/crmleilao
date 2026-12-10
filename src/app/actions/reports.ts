@@ -33,42 +33,48 @@ export async function moveReportItemsToBoxesAction(input: unknown): Promise<Acti
 }
 
 /**
- * Adia itens selecionados do relatório para o próximo envio, desvinculando
- * os que já estão em etiqueta pendente/aguardando postagem. A operação é
- * atômica no banco e registra motivo/responsável em auditoria.
+ * Altera o envio dos itens selecionados do relatório: adia para uma data
+ * posterior ou antecipa para uma data anterior, desvinculando os que já
+ * estão em etiqueta pendente/aguardando postagem. A operação é atômica no
+ * banco e registra direção, motivo e responsável em auditoria. Antecipar é
+ * ação manual consciente do operador; o banco recusa envio já encerrado.
  */
-export async function postponeReportItemsAction(input: unknown): Promise<ActionResult<{ postponed: number; linked: number }>> {
+export async function changeReportItemsShippingAction(input: unknown): Promise<ActionResult<{ changed: number; linked: number; direction: string }>> {
   try {
     const { profile } = await requireAdmin();
     if (profile.role === "viewer") return failure("Seu perfil é somente leitura.");
-    const ids = z.array(z.uuid("Selecione itens válidos para adiar.")).max(100, "Selecione no máximo 100 itens.").refine(values => values.length === new Set(values).size, "A seleção contém itens duplicados.");
+    const ids = z.array(z.uuid("Selecione itens válidos para alterar o envio.")).max(100, "Selecione no máximo 100 itens.").refine(values => values.length === new Set(values).size, "A seleção contém itens duplicados.");
     const parsed = z.object({
       lotIds: ids,
       issueIds: ids,
       storeIds: ids,
-      reason: z.string().trim().refine(value => [...value].length >= 3 && [...value].length <= 500, "Informe o motivo do adiamento com 3 a 500 caracteres."),
+      direction: z.enum(["postpone", "anticipate"], "Escolha adiar ou antecipar o envio."),
+      targetDate: z.iso.date("Escolha a data de envio."),
+      reason: z.string().trim().refine(value => [...value].length >= 3 && [...value].length <= 500, "Informe o motivo da alteração com 3 a 500 caracteres."),
       responsible: z.string().trim().refine(value => [...value].length >= 2 && [...value].length <= 120, "Informe o nome do responsável com 2 a 120 caracteres."),
-      requestId: z.uuid("Solicitação de adiamento inválida. Atualize o relatório.").optional(),
+      requestId: z.uuid("Solicitação de alteração inválida. Atualize o relatório.").optional(),
     }).refine(value => {
       const all = [...value.lotIds, ...value.issueIds, ...value.storeIds];
       return all.length >= 1 && all.length <= 100 && all.length === new Set(all).size;
-    }, "Selecione de 1 a 100 itens diferentes para adiar.").safeParse(input);
+    }, "Selecione de 1 a 100 itens diferentes para alterar o envio.").safeParse(input);
     if (!parsed.success) {
-      return failure(parsed.error.issues[0]?.message ?? "Confira a seleção, o motivo e o responsável.");
+      return failure(parsed.error.issues[0]?.message ?? "Confira a seleção, a data, o motivo e o responsável.");
     }
-    const { data, error } = await (await createClient()).rpc("postpone_report_items", {
+    const { data, error } = await (await createClient()).rpc("change_report_items_shipping", {
       p_lot_ids: parsed.data.lotIds,
       p_issue_ids: parsed.data.issueIds,
       p_store_ids: parsed.data.storeIds,
       p_reason: parsed.data.reason,
       p_responsible: parsed.data.responsible,
       p_request_id: parsed.data.requestId ?? null,
+      p_direction: parsed.data.direction,
+      p_target_date: parsed.data.targetDate,
     });
-    if (error?.code === "PGRST202") return failure("O adiamento pelo relatório precisa da atualização do banco. Nenhum item foi alterado.");
-    if (error) return failure(error.code === "P0001" || error.code === "42501" ? error.message : "Não foi possível adiar a seleção. Nenhum item foi alterado.");
+    if (error?.code === "PGRST202") return failure("A alteração de envio pelo relatório precisa da atualização do banco. Nenhum item foi alterado.");
+    if (error) return failure(error.code === "P0001" || error.code === "42501" ? error.message : "Não foi possível alterar o envio da seleção. Nenhum item foi alterado.");
     for (const path of ["/admin/relatorios", "/admin/envios", "/admin/lotes", "/admin/pendencias", "/admin/rifa/premios", "/admin/fidelidade/resgates", "/painel"]) revalidatePath(path, "layout");
-    return { ok: true, data: { postponed: Number(data.postponed), linked: Number(data.linked) } };
-  } catch (error) { rethrowIfRedirect(error); return failure("Não foi possível adiar a seleção. Atualize o relatório e tente novamente."); }
+    return { ok: true, data: { changed: Number(data.changed ?? data.postponed), linked: Number(data.linked), direction: String(data.direction ?? parsed.data.direction) } };
+  } catch (error) { rethrowIfRedirect(error); return failure("Não foi possível alterar o envio da seleção. Atualize o relatório e tente novamente."); }
 }
 
 /** Recarrega o relatório de separação quando a data muda na tela. */
