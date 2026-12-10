@@ -20,8 +20,12 @@ export async function GET(request: Request) {
   }
   try {
     const result = await reconcileRafflePayments(45000);
-    revalidatePath("/painel/rifas", "layout");
-    revalidatePath("/admin/rifa", "layout");
+    // Sem nada reconciliado, nada mudou: não invalidar as páginas à toa
+    // (o cron roda com frequência e forçava re-render de rifas/admin).
+    if (result.checked > 0) {
+      revalidatePath("/painel/rifas", "layout");
+      revalidatePath("/admin/rifa", "layout");
+    }
     return Response.json(result, { status: result.failed ? 503 : 200 });
   } catch { return Response.json({ error: "reconciliation_unavailable" }, { status: 503 }); }
 }

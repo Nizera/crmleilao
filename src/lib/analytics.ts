@@ -65,6 +65,17 @@ export type DashboardStats = {
   nextBatch: { shippingDate: string; count: number } | null;
 };
 
+/**
+ * Erro de rede transitório numa página de lotes (vale 1 retry) vs. erro que
+ * não deve repetir: 57014/statement timeout, abort e timeout indicam
+ * saturação — repetir amplia a carga. Qualquer outro erro também não repete.
+ */
+export function isTransientLotPageError(error: { code?: string; message?: string }): boolean {
+  const text = `${error.code ?? ""} ${error.message ?? ""}`;
+  if (/57014|statement timeout|abort|timed? ?out/i.test(text)) return false;
+  return /fetch failed|network|econnreset|econnrefused|socket|connection (closed|reset|terminated)|bad gateway|service unavailable|\b50[234]\b/i.test(text);
+}
+
 /** Envios usam data prevista; recebimentos usam pagamento; demais KPIs usam cadastro dos lotes. */
 async function computeDashboardStats(asOf: string, from?: string, to?: string): Promise<DashboardStats> {
   const period = resolveAuctionPeriod(asOf, { from, to });
@@ -81,12 +92,15 @@ async function computeDashboardStats(asOf: string, from?: string, to?: string): 
   // por paid_at e primeiro lote do frete), mas as paginas de 1000 sao lidas
   // em lotes paralelos depois da primeira pagina cheia.
   const fetchLotPage = async (offset: number) => {
-    // Timeout/conexão transitória numa página (log de 07 e 09/12) não pode
-    // zerar os indicadores: tenta de novo antes de marcar lotsError.
-    let result = await db.from("lots").select(LOT_SELECT).is("payment_expired_at",null).order("id", { ascending: true }).range(offset, offset + 999);
-    for (let attempt = 1; result.error && attempt < 3; attempt++) {
-      await new Promise(resolve => setTimeout(resolve, attempt * 400));
-      result = await db.from("lots").select(LOT_SELECT).is("payment_expired_at",null).order("id", { ascending: true }).range(offset, offset + 999);
+    const query = () => db.from("lots").select(LOT_SELECT).is("payment_expired_at",null).order("id", { ascending: true }).range(offset, offset + 999);
+    let result = await query();
+    // Só erro de rede transitório merece 1 retry (com jitter). 57014
+    // (statement timeout), abort e timeout NÃO repetem: repetir a página
+    // pesada sob saturação só amplia a carga que causou o erro. O fallback
+    // (lotsError -> indicadores marcados como não prontos) é o mesmo.
+    if (result.error && isTransientLotPageError(result.error)) {
+      await new Promise(resolve => setTimeout(resolve, 300 + Math.random() * 400));
+      result = await query();
     }
     return { page: (result.data ?? []) as unknown as ScopeLot[], error: result.error };
   };

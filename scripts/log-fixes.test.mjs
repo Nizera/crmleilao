@@ -29,7 +29,9 @@ test('fotos dos prêmios e lotes do dashboard têm retry com fallback', async ()
   assert.match(photos, /falha ao carregar fotos dos prêmios/);
   assert.doesNotMatch(photos, /throw new Error\("Não foi possível carregar as fotos/);
   const analytics = await read('src/lib/analytics.ts');
-  assert.match(analytics, /attempt < 3/);
+  // Retry só p/ rede transitória (1x, com jitter); 57014/abort/timeout não repetem.
+  assert.match(analytics, /isTransientLotPageError\(result\.error\)/);
+  assert.match(analytics, /57014\|statement timeout\|abort/);
 });
 
 test('migration cria índices de cobertura do ranking e do frete', async () => {

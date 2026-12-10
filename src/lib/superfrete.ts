@@ -89,7 +89,9 @@ async function sfFetch(
     },
     ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
     cache: "no-store",
-    ...(options.timeoutMs ? { signal: AbortSignal.timeout(options.timeoutMs) } : {}),
+    // Teto padrão de 15s: sem isso, cotação/etiqueta pendurada segurava a
+    // função até o limite da Vercel. Quem passa timeoutMs mantém o seu.
+    signal: AbortSignal.timeout(options.timeoutMs ?? 15000),
   });
 
   const json: unknown = await response.json().catch(() => null);
