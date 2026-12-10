@@ -8,7 +8,7 @@ import { CalendarClock, Eye, LoaderCircle, PackageCheck } from "lucide-react";
 import { getLotDetailAction } from "@/app/actions/lots";
 import { ImageLightbox } from "@/components/client/image-lightbox";
 
-import { getSeparationReportAction, moveReportItemsToBoxesAction, postponeReportItemsAction } from "@/app/actions/reports";
+import { changeReportItemsShippingAction, getSeparationReportAction, moveReportItemsToBoxesAction } from "@/app/actions/reports";
 import { handleStoreOrderAction } from "@/app/actions/store";
 import { PrintButton } from "@/components/admin/reports/print-button";
 import { Button } from "@/components/ui/button";
@@ -22,7 +22,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { formatPhoneBR } from "@/lib/customers";
-import { formatDateBR, lotImageUrl, LOT_STATUS_LABELS } from "@/lib/lots";
+import { formatDateBR, lotImageUrl, LOT_STATUS_LABELS, nextShippingDate } from "@/lib/lots";
 import type { SeparationAddress, SeparationReport } from "@/lib/reports-server";
 import { WEEKDAY_LABELS_FULL } from "@/lib/settings";
 import { isoDayAdd, spDayOf, spTimeOf } from "@/lib/dates";
@@ -105,6 +105,8 @@ export function SeparationReportView({ initialDate, initialReport, readOnly = fa
   const [postponeReason, setPostponeReason] = useState("");
   const [postponeResponsible, setPostponeResponsible] = useState("");
   const [postponeError, setPostponeError] = useState<string | null>(null);
+  const [changeDirection, setChangeDirection] = useState<"postpone" | "anticipate">("postpone");
+  const [changeTargetDate, setChangeTargetDate] = useState("");
   const [gallery, setGallery] = useState<{ src: string; alt: string }[]>([]);
   const [imageIndex, setImageIndex] = useState<number | null>(null);
   const [loadingImages, setLoadingImages] = useState<string | null>(null);
@@ -176,19 +178,26 @@ export function SeparationReportView({ initialDate, initialReport, readOnly = fa
   const selectedBlockedMoveItems = customers.flatMap(customer => (customer.logisticsPending ?? [])
     .filter(issue => selectedIds.includes(`issue:${issue.id}`) && !issue.moved_at && !issue.dispatched && issue.moveBlockedReason)
     .map(issue => ({ ...issue, customer: customer.name ?? "Sem nome" })));
-  type PostponableItem = { key: string; kind: string; label: string; customer: string; shipmentCode?: string | null; shipmentStatus?: string | null };
+  type PostponableItem = { key: string; kind: string; label: string; customer: string; shippingDate?: string; shipmentCode?: string | null; shipmentStatus?: string | null };
   const postponableItems: PostponableItem[] = customers.flatMap(customer => [
     ...customer.lots.filter(lot => lot.status === "paid" && !lot.dispatched)
-      .map(lot => ({ key: lot.id, kind: "Lote", label: `${lot.code} · ${lot.title}`, customer: customer.name ?? "Sem nome", shipmentCode: lot.shipmentCode, shipmentStatus: lot.shipmentStatus })),
+      .map(lot => ({ key: lot.id, kind: "Lote", label: `${lot.code} · ${lot.title}`, customer: customer.name ?? "Sem nome", shippingDate: lot.shippingDate, shipmentCode: lot.shipmentCode, shipmentStatus: lot.shipmentStatus })),
     ...(customer.logisticsPending ?? []).filter(issue => !issue.dispatched)
-      .map(issue => ({ key: `issue:${issue.id}`, kind: issue.source_kind === "raffle" ? "Prêmio de rifa" : issue.source_kind === "envelope" ? "Pacotinho" : "Pendência logística", label: `${issue.code} · ${issue.quantity} × ${issue.title}`, customer: customer.name ?? "Sem nome", shipmentCode: issue.shipmentCode, shipmentStatus: issue.shipmentStatus })),
+      .map(issue => ({ key: `issue:${issue.id}`, kind: issue.source_kind === "raffle" ? "Prêmio de rifa" : issue.source_kind === "envelope" ? "Pacotinho" : "Pendência logística", label: `${issue.code} · ${issue.quantity} × ${issue.title}`, customer: customer.name ?? "Sem nome", shippingDate: issue.shippingDate, shipmentCode: issue.shipmentCode, shipmentStatus: issue.shipmentStatus })),
     ...(customer.storeOrders ?? []).filter(order => !order.dispatched && order.fulfillment_status !== "fulfilled")
-      .map(order => ({ key: `store:${order.id}`, kind: "Loja", label: `${order.code} · ${order.items.filter(item => item.delivery_kind === "physical").map(item => `${item.quantity}× ${item.name}`).join(", ")}`, customer: customer.name ?? "Sem nome", shipmentCode: order.shipmentCode, shipmentStatus: order.shipmentStatus })),
+      .map(order => ({ key: `store:${order.id}`, kind: "Loja", label: `${order.code} · ${order.items.filter(item => item.delivery_kind === "physical").map(item => `${item.quantity}× ${item.name}`).join(", ")}`, customer: customer.name ?? "Sem nome", shippingDate: order.shippingDate, shipmentCode: order.shipmentCode, shipmentStatus: order.shipmentStatus })),
   ]);
   const postponableIds = new Set(postponableItems.map(item => item.key));
   const selectedPostponableIds = selectedIds.filter(id => postponableIds.has(id));
   const selectedPostponableItems = postponableItems.filter(item => (postponeOpen ? postponeIds : selectedPostponableIds).includes(item.key));
   const linkedSelectedItems = selectedPostponableItems.filter(item => item.shipmentStatus === "pending" || item.shipmentStatus === "released");
+  const selectedShippingDates = selectedPostponableItems.map(item => item.shippingDate).filter((d): d is string => Boolean(d)).sort();
+  const earliestSelectedDate = selectedShippingDates[0] ?? (date !== ALL ? date : spDayOf(new Date().toISOString()));
+  const latestSelectedDate = selectedShippingDates.at(-1) ?? earliestSelectedDate;
+  const postponeDateOptions = [1, 2, 3, 4].reduce<string[]>((acc) => [...acc, nextShippingDate(acc.at(-1) ?? latestSelectedDate)], []);
+  const anticipateDateOptions = [1, 2, 3, 4].map(weeks => isoDayAdd(nextShippingDate(isoDayAdd(earliestSelectedDate, -7)), -7 * (weeks - 1)));
+  const changeDateOptions = changeDirection === "postpone" ? postponeDateOptions : anticipateDateOptions;
+  const effectiveTargetDate = changeDateOptions.includes(changeTargetDate) ? changeTargetDate : (changeDateOptions[0] ?? "");
 
   const changeDate = (value: string) => {
     if (!value) return;
@@ -278,25 +287,28 @@ export function SeparationReportView({ initialDate, initialReport, readOnly = fa
     event.preventDefault();
     const reason = postponeReason.trim();
     const responsible = postponeResponsible.trim();
-    if ([...reason].length < 3 || [...reason].length > 500) { setPostponeError("Informe o motivo do adiamento."); return; }
+    if ([...reason].length < 3 || [...reason].length > 500) { setPostponeError("Informe o motivo da alteração."); return; }
     if ([...responsible].length < 2 || [...responsible].length > 120) { setPostponeError("Informe o nome do responsável."); return; }
     const ids = [...postponeIds];
-    if (!ids.length || ids.length > 100) { setPostponeError("Selecione de 1 a 100 itens para adiar."); return; }
+    if (!ids.length || ids.length > 100) { setPostponeError("Selecione de 1 a 100 itens para alterar o envio."); return; }
+    if (!effectiveTargetDate) { setPostponeError("Escolha a data de envio."); return; }
     if (isPending || postponeConfirming.current) return;
     postponeConfirming.current = true;
     setPostponeError(null);
     startTransition(async () => {
       try {
-      const result = await postponeReportItemsAction({
+      const result = await changeReportItemsShippingAction({
         lotIds: ids.filter(id => !id.startsWith("issue:") && !id.startsWith("store:")),
         issueIds: ids.filter(id => id.startsWith("issue:")).map(id => id.slice(6)),
         storeIds: ids.filter(id => id.startsWith("store:")).map(id => id.slice(6)),
+        direction: changeDirection,
+        targetDate: effectiveTargetDate,
         reason,
         responsible,
         requestId: postponeRequestId ?? undefined,
       });
       if (!result.ok) { setPostponeError(result.error); return; }
-      toast.success(`${result.data.postponed} item(ns) adiado(s) para o próximo envio${result.data.linked ? `; ${result.data.linked} desvinculado(s) da etiqueta atual` : ""}.`);
+      toast.success(`${result.data.changed} item(ns) ${changeDirection === "anticipate" ? "antecipado(s)" : "adiado(s)"} para o envio de ${formatDateBR(effectiveTargetDate)}${result.data.linked ? `; ${result.data.linked} desvinculado(s) da etiqueta atual` : ""}.`);
       setPostponeOpen(false);
       setPostponeReason("");
       setPostponeResponsible("");
@@ -305,7 +317,7 @@ export function SeparationReportView({ initialDate, initialReport, readOnly = fa
       if (refreshed.ok) setReport(refreshed.data);
       else toast.error(refreshed.error);
       } catch {
-        toast.error("Não foi possível confirmar o adiamento. Atualize o relatório antes de repetir.");
+        toast.error("Não foi possível confirmar a alteração de envio. Atualize o relatório antes de repetir.");
       } finally {
         postponeConfirming.current = false;
       }
@@ -407,10 +419,10 @@ export function SeparationReportView({ initialDate, initialReport, readOnly = fa
             <div className="flex flex-col items-start gap-1">
               {selectedPostponableIds.length > 0 && (
                 <Button type="button" variant="outline" onClick={() => { setPostponeError(null); setPostponeIds([...selectedPostponableIds]); setPostponeRequestId(crypto.randomUUID()); setPostponeOpen(true); }} disabled={isPending || selectedPostponableIds.length > 100} className="border-amber-500/70 bg-amber-500/10 text-amber-900 hover:bg-amber-500/20 dark:text-amber-100">
-                  <CalendarClock /> Adiar envio ({selectedPostponableIds.length})
+                  <CalendarClock /> Alterar envio ({selectedPostponableIds.length})
                 </Button>
               )}
-              <span className="text-xs text-muted-foreground">Tira do envio atual e manda para o próximo.</span>
+              <span className="text-xs text-muted-foreground">Adia para um envio futuro ou antecipa para um envio anterior.</span>
             </div>
             <div className="flex flex-col items-start gap-1 sm:items-end">
               {selectedMoveIds.length > 0 && (
@@ -489,7 +501,7 @@ export function SeparationReportView({ initialDate, initialReport, readOnly = fa
 
                 {customer.hasPendingPayment && <p className="mb-3 rounded-md border border-amber-500/40 bg-amber-50 p-3 text-xs font-medium text-amber-950 dark:bg-amber-950/20 dark:text-amber-200 print:bg-transparent print:text-black">Cliente com pagamentos pendentes para este envio. Os lotes pagos continuam visíveis para separação; os pendentes não estão nesta lista. Confira antes de enviar.</p>}
                 {customer.storeOrders.map(order => <div key={order.id} className="mb-3 rounded-md border border-ouro/40 p-3 break-inside-avoid">
-                  <p className="flex items-center gap-2 text-sm font-semibold">{!readOnly && !order.dispatched && order.fulfillment_status !== "fulfilled" && <input type="checkbox" aria-label={`Selecionar pedido da loja ${order.code} para adiar envio`} checked={selectedIds.includes(`store:${order.id}`)} disabled={isPending} onChange={event => setSelectedIds(current => event.target.checked ? [...new Set([...current, `store:${order.id}`])] : current.filter(id => id !== `store:${order.id}`))} className="size-4 shrink-0 print:hidden" />}Loja · {order.code} {"· " + movementLabel(order.boxed_at, order.dispatched)}{order.shipmentCode ? ` · Envio ${order.shipmentCode}` : ""}</p>
+                  <p className="flex items-center gap-2 text-sm font-semibold">{!readOnly && !order.dispatched && order.fulfillment_status !== "fulfilled" && <input type="checkbox" aria-label={`Selecionar pedido da loja ${order.code} para alterar envio`} checked={selectedIds.includes(`store:${order.id}`)} disabled={isPending} onChange={event => setSelectedIds(current => event.target.checked ? [...new Set([...current, `store:${order.id}`])] : current.filter(id => id !== `store:${order.id}`))} className="size-4 shrink-0 print:hidden" />}Loja · {order.code} {"· " + movementLabel(order.boxed_at, order.dispatched)}{order.shipmentCode ? ` · Envio ${order.shipmentCode}` : ""}</p>
                   {date === ALL && <p className="mt-1 text-xs text-muted-foreground">{shippingLabel(order.shippingDate)}</p>}
                   <ul className="mt-2 grid gap-1 text-xs">{order.items.filter(item=>item.delivery_kind==='physical').map((item,index)=><li key={index}>{item.quantity}× {item.name}</li>)}</ul>
                   {order.shipping_declared_value ? (
@@ -516,7 +528,7 @@ export function SeparationReportView({ initialDate, initialReport, readOnly = fa
                   <p className="mt-1 whitespace-pre-wrap break-words text-xs">Motivo: {issue.reason}</p>
                   <p className="mt-1 text-xs">{movementLabel(issue.moved_at, issue.dispatched)}{issue.shipmentCode ? ` · Envio ${issue.shipmentCode}` : ""}</p>
                   {!readOnly && !issue.moved_at && !issue.dispatched && (issue.moveBlockedReason
-                    ? <p role="alert" className="mt-2 rounded-md border border-amber-500/50 bg-amber-500/10 p-2 text-xs text-amber-950 print:hidden dark:text-amber-100">{issue.moveBlockedReason} O item continua selecionável para Adiar envio.</p>
+                    ? <p role="alert" className="mt-2 rounded-md border border-amber-500/50 bg-amber-500/10 p-2 text-xs text-amber-950 print:hidden dark:text-amber-100">{issue.moveBlockedReason} O item continua selecionável para Alterar envio.</p>
                     : <Button variant="outline" size="sm" className="mt-2 print:hidden" disabled={isPending} onClick={() => openMoveConfirmation({ ids: [`issue:${issue.id}`], description: "1 item será movimentado para a caixa/separação." })}>Colocar na caixa do cliente</Button>)}
                 </div>)}
                 {customer.lots.map((lot) => (
@@ -591,7 +603,7 @@ export function SeparationReportView({ initialDate, initialReport, readOnly = fa
               <p className="mt-1 text-sm text-muted-foreground">{moveConfirmation.description}</p>
             </div>
             <p className="rounded-md border border-amber-500/40 bg-amber-500/5 p-3 text-sm">
-              Isso <strong>não é adiamento</strong> e não desvincula etiqueta. Se a intenção é tirar o item do envio atual, volte e use <strong>Adiar envio</strong>.
+              Isso <strong>não altera o envio</strong> e não desvincula etiqueta. Se a intenção é mudar o item de envio, volte e use <strong>Alterar envio</strong>.
             </p>
             <div className="flex flex-wrap justify-end gap-2">
               <Button type="button" variant="outline" disabled={isPending} onClick={() => setMoveConfirmation(null)}>Voltar</Button>
@@ -603,18 +615,18 @@ export function SeparationReportView({ initialDate, initialReport, readOnly = fa
         </div>
       )}
       {postponeOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 print:hidden" role="dialog" aria-modal="true" aria-label="Adiar envio dos itens selecionados">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 print:hidden" role="dialog" aria-modal="true" aria-label="Alterar envio dos itens selecionados">
           <form onSubmit={submitPostpone} className="grid max-h-[90vh] w-full max-w-lg gap-4 overflow-y-auto rounded-lg border bg-background p-5 shadow-lg">
             <div>
-              <h3 className="text-lg font-semibold">Adiar envio</h3>
+              <h3 className="text-lg font-semibold">Alterar envio</h3>
               <p className="text-sm text-muted-foreground">
-                {selectedPostponableItems.length} item(ns) selecionado(s), inclusive de clientes diferentes, irão para o próximo envio e deixarão de aparecer no envio atual do cliente. Os itens ficarão sem movimentação para separação no próximo envio.
+                {selectedPostponableItems.length} item(ns) selecionado(s), inclusive de clientes diferentes. Escolha adiar ou antecipar e a data de envio de destino. Os itens ficarão sem movimentação para separação no novo envio.
               </p>
             </div>
             {linkedSelectedItems.length > 0 ? (
               <div className="rounded-md border border-amber-500/40 bg-amber-500/5 p-3 text-sm">
                 <p className="font-semibold">Itens com envio/etiqueta vinculado</p>
-                <p className="mt-1 text-muted-foreground">Estes itens serão desvinculados do envio atual e movidos para o próximo envio. A etiqueta não será cancelada.</p>
+                <p className="mt-1 text-muted-foreground">Estes itens serão desvinculados do envio atual e movidos para a data escolhida. A etiqueta não será cancelada.</p>
                 <ul className="mt-2 grid gap-1">
                   {linkedSelectedItems.map(item => (
                     <li key={item.key} className="break-words">
@@ -627,18 +639,39 @@ export function SeparationReportView({ initialDate, initialReport, readOnly = fa
               <p className="rounded-md border p-3 text-sm text-muted-foreground">Nenhum item selecionado está vinculado a uma etiqueta.</p>
             )}
             <Field>
+              <FieldLabel>O que fazer</FieldLabel>
+              <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Adiar ou antecipar">
+                <Button type="button" variant={changeDirection === "postpone" ? "default" : "outline"} disabled={isPending} onClick={() => { setChangeDirection("postpone"); setChangeTargetDate(""); setPostponeRequestId(crypto.randomUUID()); }}>Adiar</Button>
+                <Button type="button" variant={changeDirection === "anticipate" ? "default" : "outline"} disabled={isPending} onClick={() => { setChangeDirection("anticipate"); setChangeTargetDate(""); setPostponeRequestId(crypto.randomUUID()); }}>Antecipar</Button>
+              </div>
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="change-target-date">{changeDirection === "anticipate" ? "Antecipar para o envio de" : "Adiar para o envio de"}</FieldLabel>
+              <Select value={effectiveTargetDate} onValueChange={value => { setChangeTargetDate(value); setPostponeRequestId(crypto.randomUUID()); }} disabled={isPending}>
+                <SelectTrigger id="change-target-date" className="w-full"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {changeDateOptions.map(option => (
+                    <SelectItem key={option} value={option}>{formatDateBR(option)} · {weekdayOf(option)}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {changeDirection === "anticipate" && (
+                <p className="text-xs text-muted-foreground">Antecipar é uma exceção manual à regra de segunda-feira. Envio já postado/encerrado não recebe itens antecipados.</p>
+              )}
+            </Field>
+            <Field>
               <FieldLabel htmlFor="postpone-reason">Motivo</FieldLabel>
               <textarea id="postpone-reason" required minLength={3} maxLength={500} value={postponeReason} disabled={isPending} onChange={event => setPostponeReason(event.target.value)} placeholder="Ex.: item não encontrado na embalagem" className="min-h-20 w-full rounded-md border bg-background px-3 py-2 text-sm" />
             </Field>
             <Field>
               <FieldLabel htmlFor="postpone-responsible">Nome do responsável</FieldLabel>
-              <Input id="postpone-responsible" required minLength={2} maxLength={120} value={postponeResponsible} disabled={isPending} onChange={event => setPostponeResponsible(event.target.value)} placeholder="Quem autorizou/conferiu o adiamento" />
+              <Input id="postpone-responsible" required minLength={2} maxLength={120} value={postponeResponsible} disabled={isPending} onChange={event => setPostponeResponsible(event.target.value)} placeholder="Quem autorizou/conferiu a alteração" />
             </Field>
             {postponeError && <p role="alert" className="text-sm text-destructive">{postponeError}</p>}
             <div className="flex flex-wrap justify-end gap-2">
               <Button type="button" variant="outline" disabled={isPending} onClick={() => setPostponeOpen(false)}>Voltar</Button>
               <Button type="submit" disabled={isPending || postponeReason.trim().length < 3 || postponeResponsible.trim().length < 2}>
-                {isPending ? "Adiando…" : "Confirmar adiamento"}
+                {isPending ? "Alterando…" : changeDirection === "anticipate" ? "Confirmar antecipação" : "Confirmar adiamento"}
               </Button>
             </div>
           </form>

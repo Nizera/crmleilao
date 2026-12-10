@@ -326,12 +326,14 @@ test('relatório exige confirmação antes de movimentar e separa Adiar de Movim
   assert.match(source, /openMoveConfirmation\(\{ ids: \[`issue:\$\{issue\.id\}`\]/);
   assert.match(source, /store: \{\s+orderId: order\.id/);
   assert.match(source, /Confirmar movimentação/);
-  assert.match(source, /não é adiamento<\/strong> e não desvincula etiqueta/);
+  assert.match(source, /não altera o envio<\/strong> e não desvincula etiqueta/);
   assert.match(source, /onClick=\{\(\) => setMoveConfirmation\(null\)\}>Voltar<\/Button>/);
   assert.match(source, /onClick=\{confirmMove\}/);
-  assert.match(source, /CalendarClock \/> Adiar envio/);
+  assert.match(source, /CalendarClock \/> Alterar envio/);
+  assert.match(source, /changeDirection === "anticipate"/);
+  assert.match(source, /Antecipar para o envio de/);
   assert.match(source, /PackageCheck \/> Movimentar para caixa/);
-  assert.match(source, /Os itens ficarão sem movimentação para separação no próximo envio/);
+  assert.match(source, /Os itens ficarão sem movimentação para separação no novo envio/);
 
   // Abrir o modal ou voltar não pode chamar nenhuma action de movimentação:
   // as chamadas reais ficam somente dentro de confirmMove.
@@ -371,7 +373,7 @@ test('Cléber: figurinha sem compra paga fica fora da movimentação sem bloquea
   const source = readFileSync('src/components/admin/reports/separation-report-view.tsx', 'utf8');
   assert.match(source, /!issue\.moveBlockedReason/);
   assert.match(source, /Não entra na movimentação/);
-  assert.match(source, /continua selecionável para Adiar envio/);
+  assert.match(source, /continua selecionável para Alterar envio/);
   assert.match(source, /selectedBlockedMoveItems\.length.*não serão movimentados/s);
 });
 
