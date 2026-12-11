@@ -6,11 +6,11 @@ import {createRequire} from "node:module";
 import ts from "typescript";
 const native=createRequire(import.meta.url);
 function load(path,mocks={}) {
- const module={exports:{}};
+ const testModule={exports:{}};
  const js=ts.transpileModule(fs.readFileSync(path,"utf8"),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
  const requireMock=name=>Object.hasOwn(mocks,name)?mocks[name]:name==="server-only"?{}:name.startsWith("@/")?{}:native(name);
- vm.runInNewContext(js,{exports:module.exports,module,require:requireMock,console,Date,crypto:globalThis.crypto});
- return module.exports;
+ vm.runInNewContext(js,{exports:testModule.exports,module:testModule,require:requireMock,console,Date,crypto:globalThis.crypto});
+ return testModule.exports;
 }
 const core=load("src/lib/charges.ts",{"@/lib/lots":{},"@/lib/settings":{}});
 const deadlines=load("src/lib/auction-deadlines.ts");

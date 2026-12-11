@@ -36,10 +36,10 @@ function loadDal(rows, failPage=-1, failTotals=false) {
    return {data:{total:all.length,paid:all.filter(r=>["paid","shipped","delivered"].includes(r.status)).length,awaiting_shipment:all.filter(r=>r.status==="paid").length},error:null};
   }
  };
- const module={exports:{}};
+ const testModule={exports:{}};
  const requireMock=n=>n==="react"?{cache:f=>f}:n==="@/lib/supabase/server"?{createClient:async()=>db}:{};
- vm.runInNewContext(compiled,{exports:module.exports,module,require:requireMock,console});
- return {dal:module.exports,pages};
+ vm.runInNewContext(compiled,{exports:testModule.exports,module:testModule,require:requireMock,console});
+ return {dal:testModule.exports,pages};
 }
 const today="2026-11-23";
 const make=(id,status,auction_date="2026-11-01",extra={})=>({

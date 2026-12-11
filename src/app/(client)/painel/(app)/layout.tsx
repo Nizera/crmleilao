@@ -53,6 +53,8 @@ async function CustomerPanelHeader({ customer }: { customer: { id: string; name:
 }
 
 async function EnvelopeEntry({ customerId }: { customerId: string }) {
-  try { return (await getEnvelopeAccess(customerId)).allowed ? <EnvelopeLauncher /> : null; }
+  let allowed;
+  try { allowed = (await getEnvelopeAccess(customerId)).allowed; }
   catch { return null; }
+  return allowed ? <EnvelopeLauncher /> : null;
 }

@@ -13,7 +13,7 @@ const code=ts.transpileModule(fs.readFileSync("src/components/concepts/envelope-
 vm.runInNewContext(code,{exports,require(name){
  if(name==="react")return React;
  if(name==="react/jsx-runtime")return jsx;
- if(name==="next/image")return {default:({unoptimized,fill,...props})=>React.createElement("img",props)};
+ if(name==="next/image")return {default:props=>{const imageProps={...props};delete imageProps.unoptimized;delete imageProps.fill;return React.createElement("img",imageProps);}};
  if(name==="next/link")return {default:"a"};
  if(name==="lucide-react")return new Proxy({},{get:()=>()=>null});
  return {useEnvelopeSound:()=>[true,()=>{}],envelopePackImage:x=>x,envelopeRewardImage:()=>"/card.webp"};
