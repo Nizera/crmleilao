@@ -17,6 +17,15 @@ test('Natal custa R$25, mantém catálogos antigos, oferece 20 jogadores e prese
   await db.exec(release);await db.exec(release);
   const natal=(await db.query("select * from envelope_catalog where id='natal'")).rows[0];
   assert.equal(natal.active,false);assert.equal(natal.price_cents,2500);assert.deepEqual(natal.chances,[45,35,15,5]);
+  await db.exec(`insert into envelope_orders values ('{"id":"natal","chances":[45,35,15,5],"price_cents":2500}');`);
+  const oddsUpdate=fs.readFileSync('supabase/releases/envelope_natal_odds.sql','utf8');
+  await db.exec(oddsUpdate);await db.exec(oddsUpdate);
+  const updated=(await db.query("select * from envelope_catalog where id='natal'")).rows[0];
+  assert.deepEqual(updated.chances,[60,30,8,2]);
+  assert.deepEqual({...updated,chances:natal.chances},natal);
+  assert.deepEqual((await db.query("select snapshot from envelope_orders where snapshot->>'id'='natal'")).rows[0].snapshot,{id:'natal',chances:[45,35,15,5],price_cents:2500});
+  const demoExports={};vm.runInNewContext(ts.transpileModule(fs.readFileSync('src/lib/envelope-demo.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText,{exports:demoExports});
+  assert.deepEqual(Array.from(demoExports.packs.natal.chances),updated.chances);
   assert.equal(natal.players.length,20);assert.equal(new Set(natal.players).size,20);
   const normalize=name=>name.normalize('NFKD').replace(/[\u0300-\u036f]/g,'');
   const expected=before.flatMap(c=>c.players);assert.deepEqual(new Set(natal.players.map(normalize)),new Set(expected.map(normalize)));

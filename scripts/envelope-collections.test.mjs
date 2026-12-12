@@ -11,7 +11,7 @@ const collections = module('src/lib/envelope-collections.ts');
 test('a vitrine da simulação inclui Natal a R$25 junto aos três pacotes antigos',()=>{
  const demo=module('src/lib/envelope-demo.ts');
  const jsx={jsx:(type,props)=>({type,props}),jsxs:(type,props)=>({type,props}),Fragment:'fragment'};
- const react={useState:value=>[typeof value==='function'?value():value,()=>{}],useMemo:fn=>fn(),useRef:()=>({current:null}),useSyncExternalStore:()=> '[]'};
+ const react={useEffect:()=>{},useState:value=>[typeof value==='function'?value():value,()=>{}],useMemo:fn=>fn(),useRef:()=>({current:null}),useSyncExternalStore:()=> '[]'};
  const component=module('src/components/client/envelope-collection.tsx',name=>name==='react'?react:name==='react/jsx-runtime'?jsx:name==='zod'?zod:name==='@/lib/envelope-demo'?demo:name==='@/lib/envelope-collections'?collections:{});
  const tree=component.ClientEnvelopeCollection({customerId:'preview-only'});const labels=[];
  function walk(node){if(Array.isArray(node))return node.forEach(walk);if(!node?.props)return;if(node.type==='button'&&node.props['aria-label']?.startsWith('Ver pacotinho'))labels.push(node.props['aria-label']);walk(node.props.children)}walk(tree);
