@@ -1395,7 +1395,7 @@ export const listCustomerShipments = cache(
       .limit(limit);
 
     if (error) {
-      if (error.code === "42P01" || /shipments/i.test(error.message)) return [];
+      if (isMissingTable(error, "shipments")) return [];
       console.error(`[dal] listar envios do cliente: ${error.message}`);
       throw new Error("Não foi possível carregar seus envios. Atualize a página.");
     }
@@ -1414,7 +1414,7 @@ export const countCustomerShipments = cache(
       .eq("customer_id", customerId);
 
     if (error) {
-      if (error.code === "42P01" || /shipments/i.test(error.message)) return 0;
+      if (isMissingTable(error, "shipments")) return 0;
       console.error(`[dal] contar envios do cliente: ${error.message}`);
       throw new Error("Não foi possível carregar seus envios. Atualize a página.");
     }
@@ -1431,8 +1431,14 @@ export const countCustomerShipments = cache(
  * notificações não podem derrubar o painel.
  * Tabela ausente → lista vazia / contagem zero.
  */
-const isMissingTable = (error: { code: string; message: string }, table: string) =>
-  error.code === "42P01" || new RegExp(table, "i").test(error.message);
+const isMissingTable = (error: { code: string; message: string }, table: string) => {
+  const name = error.code === "42P01"
+    ? /relation ["']([^"']+)["'] does not exist/i.exec(error.message)?.[1]
+    : error.code === "PGRST205"
+      ? /could not find the table ["']([^"']+)["'] in the schema cache/i.exec(error.message)?.[1]
+      : undefined;
+  return name === table || name === `public.${table}`;
+};
 
 /** Últimas notificações do cliente (mais recentes primeiro). */
 export const listCustomerNotifications = cache(

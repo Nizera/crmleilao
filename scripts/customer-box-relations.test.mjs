@@ -36,12 +36,12 @@ function fixture(awards, overrides = {}) {
   return { db, calls };
 }
 function loader(db) {
-  const module = { exports: {} };
-  vm.runInNewContext(compiled, { module, exports: module.exports, URL,
+  const testModule = { exports: {} };
+  vm.runInNewContext(compiled, { module: testModule, exports: testModule.exports, URL,
     requireCustomer: async () => ({ customer: { id: 'fixture-customer' } }),
     createAdminClient: () => db,
   });
-  return module.exports.getCustomerBox;
+  return testModule.exports.getCustomerBox;
 }
 
 for (const [name, awards, count] of [

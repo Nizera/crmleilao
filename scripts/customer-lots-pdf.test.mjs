@@ -19,7 +19,7 @@ test('PDF real suporta acentos, emoji removido com segurança, descrições long
 });
 test('servidor reconsulta valores e cliente; rejeita mistura e não exporta para quem não é admin',async()=>{
  let allowed=true,rows=[lot()],reads=0;
- const db={from(table){reads++;return {select(){return this},in(){return Promise.resolve({data:rows,error:null})},eq(){return this},single:async()=>({data:{name:'Cliente do Banco'},error:null})}}};
+ const db={from(){reads++;return {select(){return this},in(){return Promise.resolve({data:rows,error:null})},eq(){return this},single:async()=>({data:{name:'Cliente do Banco'},error:null})}}};
  const{downloadCustomerLotsPdf}=load('src/app/actions/customer-lots-pdf.ts',{'zod':{z},'@/lib/dal':{requireAdmin:async()=>{if(!allowed)throw Error('negado');return {profile:{role:'owner'}}}},'@/lib/supabase/server':{createClient:async()=>db},'@/lib/result':{rethrowIfRedirect(){}},'@/lib/customer-lots-pdf':pdf});
  let result=await downloadCustomerLotsPdf([lid]);assert.equal(result.ok,true);assert.equal(result.data.filename,'arremates-Cliente-do-Banco.pdf');assert.ok((await pdfLib.PDFDocument.load(Buffer.from(result.data.base64,'base64'))).getPageCount());
  rows=[lot(),lot({id:'33333333-3333-4333-8333-333333333333',customer_id:'outro'})];result=await downloadCustomerLotsPdf(rows.map(l=>l.id));assert.equal(result.ok,false);assert.match(result.error,/mesmo cliente/);

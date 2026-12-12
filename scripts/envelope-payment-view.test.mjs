@@ -11,7 +11,7 @@ const source=ts.transpileModule(fs.readFileSync('src/components/client/envelope-
 vm.runInNewContext(source,{exports,require(name){
  if(name==='react')return React;
  if(name==='react/jsx-runtime')return jsx;
- if(name==='next/image')return {default:({unoptimized,...props})=>React.createElement('img',props)};
+ if(name==='next/image')return {default:props=>{const imageProps={...props};delete imageProps.unoptimized;return React.createElement('img',imageProps);}};
  if(name==='lucide-react')return new Proxy({},{get:()=>()=>null});
  if(name==='./use-payment-expired')return {usePaymentExpired:()=>expired};
  if(name==='@/lib/envelope-pack-image')return {envelopePackImage:image=>image};

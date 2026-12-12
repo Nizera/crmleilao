@@ -4,8 +4,8 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
 
-const module={};vm.runInNewContext(ts.transpileModule(fs.readFileSync('src/lib/raffle-awards-state.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText,{exports:module});
-const {raffleAwardsSignature}=module;
+const testModule={};vm.runInNewContext(ts.transpileModule(fs.readFileSync('src/lib/raffle-awards-state.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText,{exports:testModule});
+const {raffleAwardsSignature}=testModule;
 test('detecta um novo prêmio e mudanças de entrega sem depender de foto ou nome',()=>{
  const old=[{id:'main',order_status:'paid'}];
  assert.notEqual(raffleAwardsSignature(old),raffleAwardsSignature([...old,{id:'instant',order_status:'paid'}]));

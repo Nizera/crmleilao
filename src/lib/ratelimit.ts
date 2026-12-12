@@ -115,7 +115,7 @@ export async function allow(
       console.warn(`[rate-limit] ${bucket}: ${error.message}`);
       return false;
     }
-    return data !== false;
+    return data === true;
   } catch (error) {
     console.warn("[rate-limit] indisponível:", error);
     return false;
