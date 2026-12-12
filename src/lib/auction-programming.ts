@@ -1,0 +1,60 @@
+import { z } from "zod";
+
+const cents = z.number().int().positive().max(999999900).refine(v => v % 100 === 0, "Use valores inteiros em reais.");
+export const programLotSchema = z.object({
+  id: z.uuid(), title: z.string().trim().min(1,"Informe o título.").max(160,"O título deve ter até 160 caracteres."), description: z.string().max(1200,"A descrição deve ter até 1.200 caracteres.").default(""),
+  imagePath: z.string().regex(/^programming\/[\w-]+\/[\w.-]+$/).nullable().default(null),
+  startCents: cents, incrementCents: cents, buyNowCents: cents.nullable().default(null),
+  engineLotId: z.string().regex(/^[\w-]{1,64}$/).optional(),
+}).strict().superRefine((l,ctx) => {
+  if (l.buyNowCents !== null && (l.buyNowCents <= l.startCents || (l.buyNowCents-l.startCents)%l.incrementCents !== 0)) {
+    ctx.addIssue({code:"custom",message:"O imediato precisa ser maior que o inicial e seguir o incremento.",path:["buyNowCents"]});
+  }
+});
+export const programSchema = z.object({
+  id:z.uuid(), revision:z.number().int().nonnegative(), title:z.string().trim().min(1,"Informe o nome do leilão.").max(160,"O nome deve ter até 160 caracteres."),
+  startsAt:z.iso.datetime({offset:true}), lots:z.array(programLotSchema).max(100), publish:z.boolean(),
+}).strict();
+export type ProgramInput = z.infer<typeof programSchema>;
+export function programValidationMessage(issues:{path:PropertyKey[];message:string}[]){
+ const issue=issues[0];if(!issue)return "Confira os dados da programação.";
+ const field=issue.path.at(-1);const labels:Record<string,string>={title:"título",startCents:"valor inicial",incrementCents:"incremento",buyNowCents:"lance imediato",imagePath:"foto",description:"descrição"};
+ if(issue.path[0]==="lots"&&typeof issue.path[1]==="number"){
+  const prefix=`Lote ${String(issue.path[1]+1).padStart(2,"0")}`;
+  if(field==="title")return `${prefix}: informe o título (até 160 caracteres).`;
+  if(field==="startCents"||field==="incrementCents")return `${prefix}: informe o ${labels[String(field)]} em reais inteiros, maior que zero.`;
+  if(field==="buyNowCents")return `${prefix}: o imediato deve ser maior que o inicial e seguir o incremento.`;
+  return `${prefix}: confira ${labels[String(field)]??"os dados informados"}.`;
+ }
+ if(field==="title")return "Informe o nome do leilão (até 160 caracteres).";
+ if(field==="startsAt")return "Informe uma data e um horário válidos para o início.";
+ return "Confira os dados da programação antes de salvar.";
+}
+export type ProgramLotInput = z.infer<typeof programLotSchema>;
+export type ProgramLot = {
+ id:string;position:number;title:string;description:string;image_path:string|null;final_image_path?:string|null;display_image_path?:string|null;
+ start_cents:number;increment_cents:number;buy_now_cents:number|null;execution_status:string;
+ opened_at:string|null;cutoff:string|null;closed_at:string|null;close_reason:string|null;leader_cents:number|null;
+ crm_lot_id:string|null;sync_status:string;updated_at:string;
+};
+export type AuctionProgram = {
+ id:string;title:string;starts_at:string;status:string;revision:number;source:string;group_jid:string;
+ updated_at:string;error_code:string|null;auction_program_lots:ProgramLot[];
+};
+export const PROGRAM_LABELS:Record<string,string> = {
+ draft:"Rascunho",pending:"Aguardando agente",scheduled:"Agendado",running:"Em andamento",completed:"Concluído",
+ cancelled:"Cancelado",cancelling:"Cancelando",review:"Revisão necessária",
+};
+export const EXECUTION_LABELS:Record<string,string> = {
+ scheduled:"Na fila",opening:"Publicando",open:"Em disputa",closing:"Encerrando",closed:"Encerrado",cancelled:"Cancelado",interrupted:"Interrompido",
+};
+export function programStats(programs:AuctionProgram[]) {
+ const lots=programs.flatMap(p=>p.auction_program_lots);
+ return {total:lots.length,open:lots.filter(l=>["open","opening","closing"].includes(l.execution_status)).length,
+   sold:lots.filter(l=>l.execution_status==="closed"&&l.leader_cents!==null).length,
+   amount:lots.filter(l=>l.execution_status==="closed").reduce((s,l)=>s+(l.leader_cents??0),0),
+   pending:lots.filter(l=>l.sync_status==="review"||(l.execution_status==="closed"&&l.sync_status==="pending")).length};
+}
+export function programImagesReady(lots:{execution_status:string;sync_status:string;leader_cents:number|null;crm_lot_id:string|null}[]){
+ return lots.every(l=>["closed","cancelled"].includes(l.execution_status)&&["registered","synced"].includes(l.sync_status)&&(l.leader_cents===null||Boolean(l.crm_lot_id)));
+}

@@ -1,0 +1,21 @@
+"use server";
+import { revalidatePath } from "next/cache";
+import { requireAdmin } from "@/lib/dal";
+import { rethrowIfRedirect } from "@/lib/result";
+import { saveProgram } from "@/lib/auction-programming-server";
+import { programSchema,programValidationMessage } from "@/lib/auction-programming";
+import { createAdminClient } from "@/lib/supabase/admin";
+
+export async function saveAuctionProgram(input:unknown) {
+ try{const {profile}=await requireAdmin();if(profile.role==="viewer")return {ok:false as const,error:"Seu acesso é somente leitura."};
+  const parsed=programSchema.safeParse(input);if(!parsed.success)return {ok:false as const,error:programValidationMessage(parsed.error.issues)};
+  const data=await saveProgram(parsed.data,profile.id);revalidatePath("/admin/programacao");return {ok:true as const,data};
+ }catch(e){rethrowIfRedirect(e);return {ok:false as const,error:e instanceof Error?e.message:"Não foi possível salvar."};}
+}
+export async function cancelAuctionProgram(id:string,revision:number) {
+ try{const {profile}=await requireAdmin();if(profile.role==="viewer")return {ok:false as const,error:"Seu acesso é somente leitura."};
+  const check=programSchema.shape.id.safeParse(id);if(!check.success||!Number.isInteger(revision))return {ok:false as const,error:"Pedido inválido."};
+  const {error}=await createAdminClient().rpc("cancel_auction_program",{p_id:id,p_revision:revision,p_actor:profile.id});
+  if(error)throw new Error(error.message);revalidatePath("/admin/programacao");return {ok:true as const};
+ }catch(e){rethrowIfRedirect(e);return {ok:false as const,error:e instanceof Error?e.message:"Não foi possível cancelar."};}
+}

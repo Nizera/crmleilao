@@ -56,3 +56,7 @@ supabase/.temp/
 # Artefatos de testes, dados fictícios e diagnósticos locais.
 /tmp/
 /output/
+
+# Worker independente, credenciais e dados locais da integração.
+/leilao-whatsapp-docker/
+/agent-*.log
