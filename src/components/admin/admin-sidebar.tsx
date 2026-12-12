@@ -41,6 +41,7 @@ const auctionGroups = [
     items: [
       { title: "Dashboard", url: "/admin/dashboard", icon: LayoutDashboard },
       { title: "Lotes", url: "/admin/lotes", icon: Package },
+      { title: "Programação", url: "/admin/programacao", icon: Gavel },
       { title: "Pendências", url: "/admin/pendencias", icon: ClipboardList },
       { title: "Envios", url: "/admin/envios", icon: CalendarClock },
       { title: "Relatórios", url: "/admin/relatorios", icon: FileText },

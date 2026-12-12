@@ -26,6 +26,7 @@ const labels: Record<string, string> = {
   "/admin/pacotinhos/configuracao": "Pacotinhos · Configurações",
   "/admin/dashboard": "Dashboard",
   "/admin/lotes": "Lotes",
+  "/admin/programacao": "Programação do leilão",
   "/admin/pendencias": "Pendências logísticas",
   "/admin/clientes": "Clientes",
   "/admin/leads": "Leads do leilão",
