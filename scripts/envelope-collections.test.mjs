@@ -34,7 +34,7 @@ test('filtrar e paginar busca toda a coleção do dono, incluindo prêmios sem p
   select(f){fields=f;return q},eq(k,v){filters.push([k,v]);return q},not(k,op,v){filters.push(['not:'+k,v]);return q},is(k,v){filters.push([k,v]);return q},order(){return q},or(term){calls.push(term);return q},range(a,b){start=a;end=b;return q},
   then(resolve){let result=rows.filter(r=>filters.every(([k,v])=>k==='not:opened_at'?r.opened_at!==null:k==='order.catalog_id'?(fields.includes('!inner(')?r.order?.catalog_id===v:true):r[k]===v));return Promise.resolve({data:result.slice(start,end+1),count:result.length,error:null}).then(resolve)}
  };return q;}};
- const server=module('src/lib/envelopes-server.ts',name=>name==='@/lib/envelope-collections'?collections:name==='@/lib/supabase/admin'?{createAdminClient:()=>db}:{});
+ const server=module('src/lib/envelopes-server.ts',name=>name==='@/lib/envelope-collections'?collections:name==='@/lib/supabase/admin'?{createAdminClient:()=>db}:name==='@/lib/envelope-access-server'?{canUseEnvelopeSimulation:async()=>true}:{});
  const first=await server.loadEnvelopeCollectionPage('owner',0,'','natal');
  const second=await server.loadEnvelopeCollectionPage('owner',24,'','natal');
  assert.equal(first.total,31);assert.equal(first.items.length,24);assert.equal(second.items.length,7);
