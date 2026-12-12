@@ -4,11 +4,11 @@ import Image from "next/image";
 import { EnvelopeCollectionCard } from "./envelope-collection-card";
 import { envelopeCardBack, envelopeCollectionOptions, type EnvelopeCollection } from "@/lib/envelope-collections";
 import { envelopePackImage } from "@/lib/envelope-pack-image";
-import { useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { z } from "zod";
 import { ArrowRight, Package, PackageOpen, Search, Sparkles, Trash2, X } from "lucide-react";
 import { packs, drawEnvelopeReward, type Pack } from "@/lib/envelope-demo";
-import { envelopeSimulationSeed } from "@/lib/envelope-simulation-seed";
+import { envelopeSimulationSeed, addNatalSimulationSeed } from "@/lib/envelope-simulation-seed";
 import { EnvelopeStudio } from "@/components/concepts/envelope-studio";
 import { EnvelopeStack } from "./envelope-stack";
 import { EnvelopeRarities } from "./envelope-rarities";
@@ -69,6 +69,12 @@ export function ClientEnvelopeCollection({ customerId, administrativeSimulation 
   const envelopes = useMemo(() => {
     try { return raw ? savedSchema.parse(JSON.parse(raw)) : []; } catch { return []; }
   }, [raw]);
+  useEffect(() => {
+    if (!administrativeSimulation || raw === null) return;
+    const current = store.read();
+    const upgraded = addNatalSimulationSeed(current);
+    if (upgraded !== current) store.save(upgraded);
+  }, [administrativeSimulation, raw, store]);
   const [tab, setTab] = useState<"catalog" | "envelopes" | "collection">(administrativeSimulation ? "envelopes" : "catalog");
   const [active, setActive] = useState<string | null>(null);
   const [pack, setPack] = useState<Pack>("lendas");
