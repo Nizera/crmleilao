@@ -1,0 +1,131 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { PGlite } from '@electric-sql/pglite';
+import ts from 'typescript';
+import { createRequire } from 'node:module';
+import { pathToFileURL } from 'node:url';
+const migration='supabase/migrations/20261204210905_auction_programming.sql';
+test('programação mantém revisão, fila única, autorização e confirmação idempotente',async()=>{
+ const db=new PGlite();try{
+ await db.exec(`create role anon;create role authenticated;create role service_role;
+ create function is_admin() returns boolean language sql as $$select false$$;
+ create table lots(id uuid primary key default gen_random_uuid());`);
+ await db.exec(await readFile(migration,'utf8'));
+ const id='11111111-1111-4111-8111-111111111111',other='22222222-2222-4222-8222-222222222222';
+ const lid='33333333-3333-4333-8333-333333333333';
+ const header={title:'Teste',startsAt:'2099-12-04T20:00:00Z',instance:'test',groupJid:'123@g.us',source:'crm'};
+ const lots=[{id:lid,title:'Lote 01',startCents:500,incrementCents:500,buyNowCents:2000,imagePath:null}];
+ const save=async(pid,rev,publish,values=lots)=>(await db.query('select save_auction_program($1,$2,$3::jsonb,$4::jsonb,$5,$6) result',[pid,rev,JSON.stringify(header),JSON.stringify(values),publish,'admin'])).rows[0].result;
+ assert.equal((await save(id,0,false)).revision,1);
+ await assert.rejects(save(id,0,false),/Outro administrador/);
+ await assert.rejects(save(id,1,true),/foto/);
+ await db.query('insert into auction_program_images(path,program_id)values($1,$2)',[`programming/${id}/photo.jpg`,id]);
+ const withPhoto=[{...lots[0],imagePath:`programming/${id}/photo.jpg`}];
+ await save(id,1,true,withPhoto);
+ assert.equal((await db.query('select count(*)::int n from auction_program_commands')).rows[0].n,1);
+ await assert.rejects(save(id,2,true,withPhoto),/enviada/);
+ await save(other,0,false,[]);
+ await assert.rejects(save(other,1,true,[{...lots[0],id:'44444444-4444-4444-8444-444444444444',imagePath:`programming/${id}/photo.jpg`}]),/Foto não vinculada/);
+ await db.query('insert into auction_program_images(path,program_id)values($1,$2)',[`programming/${other}/photo.jpg`,other]);
+ await assert.rejects(save(other,1,true,[{...lots[0],id:'44444444-4444-4444-8444-444444444444',imagePath:`programming/${other}/photo.jpg`}]),/duplicate key/);
+ await db.query('select cancel_auction_program($1,1,$2)',[other,'admin']);
+ assert.equal((await db.query('select status from auction_programs where id=$1',[other])).rows[0].status,'cancelled');
+ const command=(await db.query('select id from auction_program_commands')).rows[0].id;
+ await db.query('select ack_auction_program($1,$2)',[command,'worker']);
+ await db.query('select ack_auction_program($1,$2)',[command,'worker']);
+ assert.equal((await db.query('select count(*)::int n from auction_program_audit where action=\'command_ack\'')).rows[0].n,1);
+ await db.query('select record_auction_program_execution($1,$2,$3::jsonb)',[id,id+'-1',JSON.stringify({status:'closed',closedAt:'2099-12-04T20:01:00Z',closeReason:'buy_now',winner:null,syncState:'synced'})]);
+ assert.equal((await db.query('select status from auction_programs where id=$1',[id])).rows[0].status,'completed');
+ const permissions=(await db.query(`select has_function_privilege('authenticated','save_auction_program(uuid,integer,jsonb,jsonb,boolean,text)','execute') client,
+ has_function_privilege('service_role','save_auction_program(uuid,integer,jsonb,jsonb,boolean,text)','execute') service,
+ has_table_privilege('anon','auction_program_commands','select') anon`)).rows[0];
+ assert.deepEqual(permissions,{client:false,service:true,anon:false});
+ }finally{await db.close();}
+});
+
+test('limpeza exige lote encerrado e sincronizado; imediato e valores fracionados são validados',async()=>{
+ const require=createRequire(import.meta.url);
+ const source=(await readFile('src/lib/auction-programming.ts','utf8')).replace('"zod"',JSON.stringify(pathToFileURL(require.resolve('zod')).href));
+ const js=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext}}).outputText;
+ const {pollOptionCents,programImagesReady,programLotSchema,programSchema,programValidationMessage}=await import('data:text/javascript;base64,'+Buffer.from(js).toString('base64'));
+ const sold={execution_status:'closed',sync_status:'registered',leader_cents:2000,crm_lot_id:'lot'};
+ assert.equal(programImagesReady([sold]),true);
+ assert.equal(programImagesReady([{...sold,crm_lot_id:null}]),false);
+ assert.equal(programImagesReady([{...sold,sync_status:'review'}]),false);
+ assert.equal(programImagesReady([{...sold,execution_status:'open'}]),false);
+ assert.equal(programImagesReady([{execution_status:'closed',sync_status:'synced',leader_cents:null,crm_lot_id:null}]),true);
+ const lot={id:'11111111-1111-4111-8111-111111111111',title:'Teste',startCents:500,incrementCents:500,buyNowCents:2000};
+ assert.equal(programLotSchema.safeParse(lot).success,true);
+ assert.equal(programLotSchema.safeParse({...lot,buyNowCents:2300}).success,false);
+ assert.equal(programLotSchema.safeParse({...lot,startCents:550}).success,false);
+ const empty=programSchema.safeParse({id:lot.id,revision:0,title:'Leilão',startsAt:'2099-12-04T20:00:00Z',lots:[{...lot,title:''}],publish:false});
+ assert.equal(empty.success,false);assert.equal(programValidationMessage(empty.error.issues),'Lote 01: informe o título (até 160 caracteres).');
+ assert.equal(programSchema.safeParse({id:lot.id,revision:0,title:'Leilão',startsAt:'2099-12-04T20:00:00Z',lots:[],publish:false}).success,true);
+ const base={id:lot.id,revision:0,title:'Leilão',startsAt:'2099-12-04T20:00:00Z',publish:false};
+ const legacy=programSchema.parse({...base,lots:[lot]});
+ assert.equal(legacy.modality,'text');assert.equal(legacy.endsAt,null);assert.equal(legacy.lots[0].optionCents,null);
+ const pollLot={...lot,optionCents:[500,1000,1500,2000]};
+ assert.deepEqual(pollOptionCents(500,500,4),[500,1000,1500,2000]);
+ assert.equal(programSchema.safeParse({...base,modality:'poll',endsAt:'2099-12-06T20:00:00Z',lots:[pollLot]}).success,true);
+ assert.equal(programSchema.safeParse({...base,modality:'poll',endsAt:'2099-12-11T20:00:00Z',lots:[{...pollLot,buyNowCents:null}]}).success,true);
+ const noEnds=programSchema.safeParse({...base,modality:'poll',lots:[pollLot]});
+ assert.equal(noEnds.success,false);assert.match(programValidationMessage(noEnds.error.issues),/encerramento/);
+ assert.equal(programSchema.safeParse({...base,modality:'poll',endsAt:'2099-12-04T19:00:00Z',lots:[pollLot]}).success,false);
+ assert.equal(programSchema.safeParse({...base,modality:'poll',endsAt:'2099-12-12T20:00:01Z',lots:[pollLot]}).success,false);
+ const badOptions=programSchema.safeParse({...base,modality:'poll',endsAt:'2099-12-06T20:00:00Z',lots:[{...pollLot,optionCents:[1000,1500,2000]}]});
+ assert.equal(badOptions.success,false);assert.match(programValidationMessage(badOptions.error.issues),/^Lote 01: as opções da enquete/);
+ assert.equal(programSchema.safeParse({...base,modality:'poll',endsAt:'2099-12-06T20:00:00Z',lots:[{...pollLot,optionCents:[500,1200,2000]}]}).success,false);
+ assert.equal(programSchema.safeParse({...base,modality:'poll',endsAt:'2099-12-06T20:00:00Z',lots:[{...pollLot,buyNowCents:1500}]}).success,false);
+ assert.equal(programSchema.safeParse({...base,modality:'poll',endsAt:'2099-12-06T20:00:00Z',lots:[lot]}).success,false);
+ assert.equal(programSchema.safeParse({...base,lots:[pollLot]}).success,false);
+ assert.equal(programSchema.safeParse({...base,endsAt:'2099-12-06T20:00:00Z',lots:[lot]}).success,false);
+ assert.equal(programSchema.safeParse({...base,modality:'poll',endsAt:'2099-12-06T20:00:00Z',lots:[{...pollLot,buyNowCents:null,optionCents:pollOptionCents(500,500,12).concat(6500)}]}).success,false);
+});
+
+test('enquete salva, publica manifesto e cancela; texto antigo e inválidos são preservados/rejeitados',async()=>{
+ const db=new PGlite();try{
+ await db.exec(`create role anon;create role authenticated;create role service_role;
+ create function is_admin() returns boolean language sql as $$select false$$;
+ create table lots(id uuid primary key default gen_random_uuid());`);
+ await db.exec(await readFile(migration,'utf8'));
+ await db.exec(await readFile('supabase/migrations/20261212160000_auction_programming_poll.sql','utf8'));
+ const save=async(pid,rev,header,lots,publish=false)=>(await db.query('select save_auction_program($1,$2,$3::jsonb,$4::jsonb,$5,$6) result',[pid,rev,JSON.stringify(header),JSON.stringify(lots),publish,'admin'])).rows[0].result;
+ const manifest=async(pid,kind)=>(await db.query('select manifest from auction_program_commands where program_id=$1 and kind=$2',[pid,kind])).rows[0].manifest;
+ const head=(group,extra={})=>({title:'Teste',startsAt:'2099-12-04T20:00:00Z',instance:'test',groupJid:group,source:'crm',...extra});
+ const lot=(n,extra={})=>({id:`00000000-0000-4000-8000-${String(n).padStart(12,'0')}`,title:`Lote ${n}`,startCents:500,incrementCents:500,buyNowCents:2000,imagePath:null,...extra});
+ // Texto no formato antigo (sem modality/endsAt/optionCents) continua igual, com os campos novos nulos/padrão.
+ const textId='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+ await save(textId,0,head('texto@g.us'),[lot(1)]);
+ await db.query('insert into auction_program_images(path,program_id)values($1,$2)',[`programming/${textId}/photo.jpg`,textId]);
+ await save(textId,1,head('texto@g.us'),[lot(1,{imagePath:`programming/${textId}/photo.jpg`})],true);
+ const textManifest=await manifest(textId,'publish');
+ assert.equal(textManifest.modality,'text');assert.equal(textManifest.endsAt,null);
+ assert.equal(textManifest.lots[0].optionCents,null);assert.equal(textManifest.lots[0].buyNowCents,2000);
+ assert.equal(textManifest.startsAt,'2099-12-04T20:00:00+00:00');
+ // Enquete: publica manifesto com modality/endsAt/optionCents e cancela levando a modalidade.
+ const pollId='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+ const pollHead=head('enquete@g.us',{modality:'poll',endsAt:'2099-12-06T20:00:00Z'});
+ const pollLots=[lot(2,{optionCents:[500,1000,1500,2000]}),lot(3,{startCents:1000,buyNowCents:null,optionCents:[1000,2000,4000]})];
+ await save(pollId,0,pollHead,pollLots);
+ const stored=(await db.query('select modality,ends_at from auction_programs where id=$1',[pollId])).rows[0];
+ assert.equal(stored.modality,'poll');assert.equal(Date.parse(stored.ends_at),Date.parse('2099-12-06T20:00:00Z'));
+ assert.deepEqual((await db.query('select option_cents from auction_program_lots where program_id=$1 order by position',[pollId])).rows.map(r=>r.option_cents),[[500,1000,1500,2000],[1000,2000,4000]]);
+ await db.query('insert into auction_program_images(path,program_id)values($1,$2),($3,$2)',[`programming/${pollId}/a.jpg`,pollId,`programming/${pollId}/b.jpg`]);
+ const published=await save(pollId,1,pollHead,pollLots.map((l,i)=>({...l,imagePath:`programming/${pollId}/${i?'b':'a'}.jpg`})),true);
+ const pollManifest=await manifest(pollId,'publish');
+ assert.equal(pollManifest.modality,'poll');assert.equal(Date.parse(pollManifest.endsAt),Date.parse('2099-12-06T20:00:00Z'));
+ assert.deepEqual(pollManifest.lots.map(l=>l.optionCents),[[500,1000,1500,2000],[1000,2000,4000]]);
+ await db.query('select cancel_auction_program($1,$2,$3)',[pollId,published.revision,'admin']);
+ assert.deepEqual(await manifest(pollId,'cancel'),{id:pollId,modality:'poll'});
+ // Enquete inválida é rejeitada no banco, sem gravar programa.
+ const badId='cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+ await assert.rejects(save(badId,0,head('bad@g.us',{modality:'poll'}),[lot(4,{optionCents:[500,1000]})]),/encerramento/);
+ await assert.rejects(save(badId,0,head('bad@g.us',{modality:'poll',endsAt:'2099-12-20T20:00:00Z'}),[lot(4,{optionCents:[500,1000]})]),/encerramento/);
+ await assert.rejects(save(badId,0,head('bad@g.us',{modality:'poll',endsAt:'2099-12-06T20:00:00Z'}),[lot(4)]),/opções da enquete/);
+ await assert.rejects(save(badId,0,head('bad@g.us',{modality:'poll',endsAt:'2099-12-06T20:00:00Z'}),[lot(4,{optionCents:[1000,1500,2000]})]),/opções da enquete/);
+ await assert.rejects(save(badId,0,head('bad@g.us',{modality:'poll',endsAt:'2099-12-06T20:00:00Z'}),[lot(4,{buyNowCents:1500,optionCents:[500,1000,1500,2000]})]),/última opção/);
+ await assert.rejects(save(badId,0,head('bad@g.us'),[lot(4,{optionCents:[500,1000]})]),/só se aplicam à enquete/);
+ assert.equal((await db.query('select count(*)::int n from auction_programs where id=$1',[badId])).rows[0].n,0);
+ }finally{await db.close();}
+});

@@ -1,0 +1,1 @@
+export default function Loading(){return <main role="status" className="grid gap-4 p-6"><h1 className="text-2xl font-semibold">Programação</h1><p className="text-sm text-muted-foreground">Carregando a fila do leilão…</p><div className="h-32 animate-pulse rounded-xl bg-muted"/></main>;}

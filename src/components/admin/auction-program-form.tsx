@@ -1,0 +1,78 @@
+"use client";
+import { useEffect,useRef,useState } from "react";
+import { useRouter } from "next/navigation";
+import Link from "next/link";
+import Image from "next/image";
+import { ArrowDown,ArrowUp,ImagePlus,Plus,Trash2,Zap } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { saveAuctionProgram } from "@/app/actions/auction-programming";
+import { formatBRL,lotImageUrl } from "@/lib/lots";
+import { pollOptionCents,type AuctionProgram,type ProgramLotInput,type ProgramModality } from "@/lib/auction-programming";
+
+const local=(date:string)=>new Date(Date.parse(date)-3*3600000).toISOString().slice(0,16);
+async function photo(file:File){
+ if(!["image/jpeg","image/png","image/webp","image/avif"].includes(file.type))throw new Error("Escolha uma foto JPEG, PNG ou WebP.");
+ if(file.size>20_000_000)throw new Error("A foto original deve ter até 20 MB.");
+ const bitmap=await createImageBitmap(file);
+ try{let blob:Blob|null=null;for(const [edge,quality]of [[1600,.85],[1400,.75],[1100,.65]]){
+  const scale=Math.min(1,edge/Math.max(bitmap.width,bitmap.height));const canvas=document.createElement("canvas");
+  canvas.width=Math.round(bitmap.width*scale);canvas.height=Math.round(bitmap.height*scale);
+  const ctx=canvas.getContext("2d");if(!ctx)throw new Error("Não foi possível preparar a foto.");
+  ctx.fillStyle="#fff";ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);
+  blob=await new Promise<Blob|null>(resolve=>canvas.toBlob(resolve,"image/jpeg",quality));canvas.width=canvas.height=0;
+  if(blob&&blob.size<400000)break;
+ }if(!blob||blob.size>3_000_000)throw new Error("A foto precisa ficar abaixo de 3 MB.");return blob;}finally{bitmap.close();}
+}
+export function AuctionProgramForm({initial,defaultIncrement,initialDate}:{initial?:AuctionProgram;defaultIncrement:number;initialDate:string}){
+ const router=useRouter();const [id]=useState(()=>initial?.id??crypto.randomUUID());
+ const [revision,setRevision]=useState(initial?.revision??0);const [title,setTitle]=useState(initial?.title??"Leilão — Os Caras das Legends");
+ const [date,setDate]=useState(local(initial?.starts_at??initialDate));
+ const [modality,setModality]=useState<ProgramModality>(initial?.modality??"text");
+ const [endsDate,setEndsDate]=useState(initial?.ends_at?local(initial.ends_at):"");
+ const [lots,setLots]=useState<ProgramLotInput[]>(()=>initial?.auction_program_lots.map(l=>({id:l.id,title:l.title,description:l.description,imagePath:l.image_path,startCents:l.start_cents,incrementCents:l.increment_cents,buyNowCents:l.buy_now_cents,optionCents:l.option_cents??null}))??[]);
+ const [busy,setBusy]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState(""),[review,setReview]=useState(false);
+ const [previews,setPreviews]=useState<Record<string,string>>({});const urls=useRef<string[]>([]);
+ useEffect(()=>()=>{for(const url of urls.current)URL.revokeObjectURL(url);},[]);
+ function patch(lotId:string,changes:Partial<ProgramLotInput>){setLots(current=>current.map(l=>{if(l.id!==lotId)return l;const next={...l,...changes};if(modality==="poll"&&("startCents" in changes||"incrementCents" in changes))next.optionCents=pollOptionCents(next.startCents||100,next.incrementCents||100,next.optionCents?.length??6);return next;}));setReview(false);}
+ function changeModality(next:ProgramModality){setModality(next);setReview(false);
+  if(next==="poll"){if(!endsDate&&date)setEndsDate(local(new Date(Date.parse(date+":00-03:00")+86400000).toISOString()));
+   setLots(v=>v.map(l=>({...l,optionCents:l.optionCents??pollOptionCents(l.startCents||100,l.incrementCents||100,6),buyNowCents:null})));}
+  else setLots(v=>v.map(l=>({...l,optionCents:null})));}
+ async function persist(publish:boolean,items=lots){
+  if(!date)throw new Error("Informe a data e o horário.");
+  if(modality==="poll"&&!endsDate)throw new Error("Informe o encerramento da enquete.");
+  const normalized=items.map(l=>modality==="poll"?{...l,optionCents:l.optionCents??pollOptionCents(l.startCents||100,l.incrementCents||100,6),buyNowCents:l.buyNowCents!==null&&l.optionCents&&l.buyNowCents===l.optionCents.at(-1)?l.buyNowCents:null}:{...l,optionCents:null});
+  const result=await saveAuctionProgram({id,revision,title,startsAt:new Date(date+":00-03:00").toISOString(),modality,endsAt:modality==="poll"?new Date(endsDate+":00-03:00").toISOString():null,lots:normalized,publish});
+  if(!result.ok)throw new Error(result.error);setRevision(result.data.revision);return result.data;
+ }
+ async function save(publish:boolean){setBusy(true);setError("");setNotice("");try{await persist(publish);if(publish)router.push(`/admin/programacao/${id}`);else{setNotice("Rascunho salvo. Ainda não foi enviado ao agente.");router.refresh();}}catch(e){setError(e instanceof Error?e.message:"Não foi possível salvar.");}finally{setBusy(false);}}
+ async function attach(lotId:string,file:File){
+  setBusy(true);setError("");try{
+   const compressed=await photo(file);
+   // Register only the program on the first upload; unfinished lot fields must not block its photo.
+   if(revision===0)await persist(false,[]);
+   const response=await fetch(`/api/admin/auction-programs?id=${id}`,{method:"POST",body:compressed});
+   const body=await response.json();if(!response.ok)throw new Error(body.error??"Não foi possível salvar a foto.");
+   const preview=URL.createObjectURL(compressed);urls.current.push(preview);setPreviews(v=>({...v,[lotId]:preview}));patch(lotId,{imagePath:body.path});
+   setNotice(`Foto anexada (${Math.round(compressed.size/1024)} KB). Salve o rascunho ou revise para agendar.`);
+  }catch(e){setError(e instanceof Error?e.message:"Falha ao anexar foto.");}finally{setBusy(false);}
+ }
+ function move(index:number,offset:number){setLots(v=>{const next=[...v];[next[index],next[index+offset]]=[next[index+offset],next[index]];return next;});setReview(false);}
+ return <main className="mx-auto grid w-full max-w-5xl gap-6 p-4 md:p-6">
+  <header><Link href="/admin/programacao" className="text-sm text-muted-foreground underline">← Programação</Link><p className="mt-5 text-xs font-semibold uppercase tracking-widest text-ouro-ink">Leilão / preparação</p><h1 className="mt-2 text-3xl font-semibold">{initial?"Editar rascunho":"Novo leilão"}</h1><p className="mt-2 text-sm text-muted-foreground">Monte a sequência. O agente conduz a disputa e registra os arremates.</p></header>
+  <fieldset disabled={busy} className="grid min-w-0 gap-6">
+   <section className="grid gap-4 rounded-xl border bg-card p-5 md:grid-cols-2"><label className="grid gap-2 text-sm font-medium">Nome do leilão<Input value={title} maxLength={160} onChange={e=>{setTitle(e.target.value);setReview(false);}}/></label><label className="grid gap-2 text-sm font-medium">Início — horário de São Paulo<Input type="datetime-local" value={date} onChange={e=>{setDate(e.target.value);setReview(false);}}/></label><label className="grid gap-2 text-sm font-medium">Modalidade<select aria-label="Modalidade" className="h-9 rounded-md border bg-background px-3 text-sm font-normal" value={modality} onChange={e=>changeModality(e.target.value as ProgramModality)}><option value="text">Texto — 3 min por lote</option><option value="poll">Enquete — votos até o encerramento</option></select></label>{modality==="poll"&&<label className="grid gap-2 text-sm font-medium">Encerramento da enquete — horário de São Paulo<Input type="datetime-local" value={endsDate} onChange={e=>{setEndsDate(e.target.value);setReview(false);}}/></label>}<p className="text-sm text-muted-foreground md:col-span-2">Grupo do piloto: <strong className="text-foreground">Sociedade JDL</strong> · {modality==="poll"?"enquete aberta do início ao encerramento (máximo de 7 dias).":"3 minutos por lote, com a prorrogação configurada."}</p></section>
+   <div className="flex items-center justify-between gap-3"><h2 className="text-xl font-semibold">Sequência dos lotes <span className="text-muted-foreground">{String(lots.length).padStart(2,"0")}</span></h2><Button variant="outline" disabled={lots.length>=100} onClick={()=>{setLots(v=>[...v,{id:crypto.randomUUID(),title:"",description:"",imagePath:null,startCents:500,incrementCents:Math.round(defaultIncrement*100),buyNowCents:null,optionCents:modality==="poll"?pollOptionCents(500,Math.round(defaultIncrement*100)||100,6):null}]);setReview(false);}}><Plus className="size-4"/>Adicionar lote</Button></div>
+   {!lots.length&&<section className="grid justify-items-center gap-3 rounded-xl border border-dashed px-5 py-12 text-center"><ImagePlus className="size-9 text-muted-foreground"/><h3 className="font-semibold">Sua fila começa aqui</h3><p className="max-w-sm text-sm text-muted-foreground">Adicione o primeiro lote com foto, valores e lance imediato, se quiser encerrar antecipadamente.</p></section>}
+   {lots.map((l,i)=><section key={l.id} className="overflow-hidden rounded-xl border bg-card"><div className="flex flex-wrap items-center justify-between gap-3 border-b bg-muted/30 px-5 py-3"><h3 className="font-semibold">Lote {String(i+1).padStart(2,"0")}</h3><div className="flex gap-1"><Button size="icon" variant="ghost" aria-label={`Mover lote ${i+1} para cima`} disabled={i===0} onClick={()=>move(i,-1)}><ArrowUp className="size-4"/></Button><Button size="icon" variant="ghost" aria-label={`Mover lote ${i+1} para baixo`} disabled={i===lots.length-1} onClick={()=>move(i,1)}><ArrowDown className="size-4"/></Button><Button size="icon" variant="ghost" aria-label={`Remover lote ${i+1}`} onClick={()=>{setLots(v=>v.filter(x=>x.id!==l.id));setReview(false);}}><Trash2 className="size-4"/></Button></div></div>
+    <div className="grid gap-5 p-5 md:grid-cols-[180px_1fr]"><div className="grid content-start gap-3">{(previews[l.id]||l.imagePath)?<Image unoptimized width={200} height={240} src={previews[l.id]||lotImageUrl(l.imagePath!)!} alt={`Foto do lote ${i+1}`} className="h-48 w-full rounded-lg bg-muted object-contain"/>:<div className="grid h-48 place-items-center rounded-lg bg-muted text-sm text-muted-foreground">Foto obrigatória</div>}<label className="grid gap-2 text-sm font-medium">{l.imagePath?"Trocar foto":"Anexar foto"}<input type="file" accept="image/jpeg,image/png,image/webp,image/avif" className="w-full text-xs file:mr-2 file:rounded file:border-0 file:px-2 file:py-2" onChange={e=>{const file=e.target.files?.[0];if(file)void attach(l.id,file);e.target.value="";}}/></label></div>
+    <div className="grid gap-4"><label className="grid gap-2 text-sm font-medium">Título<Input value={l.title} maxLength={160} onChange={e=>patch(l.id,{title:e.target.value})}/></label><label className="grid gap-2 text-sm font-medium">Descrição<Textarea value={l.description} maxLength={1200} onChange={e=>patch(l.id,{description:e.target.value})}/></label><div className="grid gap-4 sm:grid-cols-3"><label className="grid gap-2 text-sm font-medium">Inicial (R$)<Input type="number" min="1" step="1" value={l.startCents/100||""} onChange={e=>patch(l.id,{startCents:Number(e.target.value)*100})}/></label><label className="grid gap-2 text-sm font-medium">Incremento (R$)<Input type="number" min="1" step="1" value={l.incrementCents/100||""} onChange={e=>patch(l.id,{incrementCents:Number(e.target.value)*100})}/></label>{modality==="poll"?<label className="grid gap-2 text-sm font-medium">Opções na enquete<Input type="number" min="2" max="12" step="1" value={l.optionCents?.length??6} onChange={e=>patch(l.id,{optionCents:pollOptionCents(l.startCents||100,l.incrementCents||100,Number(e.target.value)||6)})}/></label>:<label className="grid gap-2 text-sm font-medium"><span className="flex items-center gap-1"><Zap className="size-4"/>Imediato (R$)</span><Input type="number" min="1" step="1" placeholder="Desativado" value={l.buyNowCents===null?"":l.buyNowCents/100} onChange={e=>patch(l.id,{buyNowCents:e.target.value===""?null:Number(e.target.value)*100})}/></label>}</div><p className="text-xs text-muted-foreground">{modality==="poll"?`Opções geradas do inicial + incremento: ${(l.optionCents??[]).map(v=>formatBRL(v/100)).join(" · ")}`:`O imediato encerra pelo preço fixo e libera o próximo lote. Incremento padrão das Configurações: ${formatBRL(defaultIncrement)}.`}</p></div></div>
+   </section>)}
+   {review&&<section className="grid gap-3 rounded-xl border border-amber-500/40 bg-amber-50/50 p-5 dark:bg-amber-950/20"><h2 className="font-semibold">Confira antes de agendar</h2><p className="text-sm">{title} · {date.replace("T"," às ")} · Sociedade JDL{modality==="poll"?` · Enquete até ${endsDate.replace("T"," às ")}`:" · Texto, 3 min por lote"}</p><ol className="grid gap-2 text-sm">{lots.map((l,i)=><li key={l.id}>{String(i+1).padStart(2,"0")}. {l.title||"Sem título"} · inicial {formatBRL(l.startCents/100)} · incremento {formatBRL(l.incrementCents/100)}{modality==="poll"?` · opções ${(l.optionCents??[]).map(v=>formatBRL(v/100)).join(", ")}`:l.buyNowCents?` · imediato ${formatBRL(l.buyNowCents/100)}`:""}</li>)}</ol><p className="text-sm">Após a confirmação de recebimento do agente, os lotes ficam bloqueados para edição.</p><Button className="w-fit" onClick={()=>void save(true)}>Confirmar e enviar ao agente</Button></section>}
+   <footer className="flex flex-wrap gap-3 border-t pt-5"><Button variant="outline" onClick={()=>void save(false)}>Salvar rascunho</Button><Button disabled={!lots.length} onClick={()=>{setReview(true);setError("");}}>Revisar e agendar</Button></footer>
+  </fieldset>
+  {busy&&<p role="status" className="text-sm">Salvando dados e preparando foto…</p>}{error&&<p role="alert" className="rounded-lg border border-destructive/40 p-3 text-sm text-destructive">{error}</p>}{notice&&<p role="status" className="text-sm text-muted-foreground">{notice}</p>}
+ </main>;
+}
