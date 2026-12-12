@@ -1,7 +1,8 @@
 "use client";
 
 import Image from "next/image";
-import { EnvelopeRewardPhoto } from "./envelope-reward-photo";
+import { EnvelopeCollectionCard } from "./envelope-collection-card";
+import { envelopeCardBack, envelopeCollectionOptions, type EnvelopeCollection } from "@/lib/envelope-collections";
 import { envelopePackImage } from "@/lib/envelope-pack-image";
 import { useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { z } from "zod";
@@ -14,7 +15,7 @@ import { EnvelopeRarities } from "./envelope-rarities";
 import "./envelope-client.css";
 
 const rewardSchema = z.object({ player: z.string(), rarity: z.string() });
-const recordSchema = z.object({ pack: z.enum(["lendas", "estrelas", "desafiante"]).optional(), reward: rewardSchema.optional(), id: z.string(), createdAt: z.string().datetime(), openedAt: z.string().datetime().nullable() });
+const recordSchema = z.object({ pack: z.enum(["lendas", "estrelas", "desafiante", "natal"]).optional(), reward: rewardSchema.optional(), id: z.string(), createdAt: z.string().datetime(), openedAt: z.string().datetime().nullable() });
 const savedSchema = z.array(recordSchema);
 type DemoEnvelope = z.infer<typeof recordSchema>;
 
@@ -73,6 +74,7 @@ export function ClientEnvelopeCollection({ customerId, administrativeSimulation 
   const [pack, setPack] = useState<Pack>("lendas");
   const [quantity, setQuantity] = useState(1);
   const [query, setQuery] = useState("");
+  const [collectionFilter, setCollectionFilter] = useState<EnvelopeCollection>("all");
   const [message, setMessage] = useState("");
   const confirm = useRef<HTMLDialogElement>(null);
   const purchasing = useRef(false);
@@ -83,7 +85,7 @@ export function ClientEnvelopeCollection({ customerId, administrativeSimulation 
   const rewardOf = (e: DemoEnvelope) => e.reward ?? { player: "Lionel Messi", rarity: "Dourada" };
   const matching = collection.filter(e => {
     const reward = rewardOf(e);
-    return (reward.player + " " + reward.rarity + " " + packs[e.pack ?? "lendas"].name).toLowerCase().includes(query.toLowerCase().trim());
+    return (collectionFilter === "all" || collectionFilter === (e.pack ?? "lendas")) && (reward.player + " " + reward.rarity + " " + packs[e.pack ?? "lendas"].name).toLowerCase().includes(query.toLowerCase().trim());
   });
   function choose(id: Pack) {
     setPack(id); setQuantity(1); setMessage(""); confirm.current?.showModal();
@@ -131,7 +133,7 @@ export function ClientEnvelopeCollection({ customerId, administrativeSimulation 
     {activeEnvelope ? <div className="client-envelope-opening">
       <button className="client-envelope-back" onClick={() => setActive(null)}>← Meus pacotinhos</button>
       <EnvelopeStudio key={activeEnvelope.id} embedded reward={activeEnvelope.reward}
-        packName={packs[activeEnvelope.pack ?? "lendas"].name} packImage={packs[activeEnvelope.pack ?? "lendas"].image}
+        cardBackImage={envelopeCardBack(activeEnvelope.pack ?? "lendas")} packName={packs[activeEnvelope.pack ?? "lendas"].name} packImage={packs[activeEnvelope.pack ?? "lendas"].image}
         onOpenNext={nextEnvelope ? () => startOpening(nextEnvelope.id) : undefined}
         nextPackName={nextEnvelope ? packs[nextEnvelope.pack ?? "lendas"].name : undefined}
         onReveal={() => reveal(activeEnvelope.id)}
@@ -140,11 +142,11 @@ export function ClientEnvelopeCollection({ customerId, administrativeSimulation 
     </div> : tab === "catalog" ? <section className="client-pack-catalog" aria-label="Escolha seu pacotinho">
       <h2>Uma nova Legend espera por você.</h2>
       <p>Escolha o pacotinho e descubra quem pode vir.</p>
-      <div className="client-pack-fan">
-        {(["estrelas", "lendas", "desafiante"] as Pack[]).map(id => <button key={id} type="button" className="client-pack-choice"
+      <div className="client-pack-fan" data-pack-count={Object.keys(packs).length}>
+        {(["natal", "estrelas", "lendas", "desafiante"] as Pack[]).map(id => <button key={id} type="button" className="client-pack-choice"
           onClick={() => choose(id)} aria-label={"Ver pacotinho " + packs[id].name + ", R$ " + packs[id].price}>
           <PackArtwork pack={id} />
-          <span className="client-pack-offer"><del className="client-pack-original">{packOffer(id).original}</del><span className="client-pack-discount">−{packOffer(id).discount}</span></span>
+          <span className="client-pack-offer">{id === "natal" ? <span className="client-pack-discount">Edição de Natal</span> : <><del className="client-pack-original">{packOffer(id).original}</del><span className="client-pack-discount">-{packOffer(id).discount}</span></>}</span>
           <span className="client-pack-price"><span className="client-pack-currency">R$</span><span>{packs[id].price.split(",")[0]}<span className="client-pack-cents">,{packs[id].price.split(",")[1]}</span></span></span>
         </button>)}
       </div>
@@ -152,7 +154,7 @@ export function ClientEnvelopeCollection({ customerId, administrativeSimulation 
       <div className="client-pack-benefits"><span><Package size={17} />1 figurinha por pacote</span><span><Sparkles size={17} />4 raridades</span></div>
     </section> : tab === "envelopes" ? <section>
       <div className="client-envelope-toolbar"><h2>Seus pacotinhos</h2><button className="client-envelope-textButton" onClick={() => setTab("catalog")}>Escolher mais</button></div>
-      <EnvelopeStack items={unopened.map(e => ({ id: e.id, type: e.pack ?? "lendas", ...packs[e.pack ?? "lendas"] }))}
+      <EnvelopeStack items={unopened.map(e => ({ id: e.id, type: e.pack ?? "lendas", ...packs[e.pack ?? "lendas"], cardBackImage: envelopeCardBack(e.pack ?? "lendas") }))}
         single={startOpening} onCollection={() => setTab("collection")} batch={async ids => {
           const wanted = new Set(ids);
           const rewards: { player: string; rarity: string }[] = [];
@@ -169,12 +171,13 @@ export function ClientEnvelopeCollection({ customerId, administrativeSimulation 
         }} empty={<div className="client-envelope-empty"><PackageOpen size={32} /><h3>Sua próxima descoberta começa aqui.</h3><button className="client-envelope-add" onClick={() => setTab("catalog")}>Escolher um pacotinho</button></div>}/>
     </section> : <section>
       <div className="client-envelope-toolbar"><h2>Minha coleção <span className="client-envelope-count">{collection.length}</span></h2>
+        <label className="envelope-collection-filter">Coleção<select aria-label="Filtrar por coleção" value={collectionFilter} onChange={e => setCollectionFilter(e.target.value as EnvelopeCollection)}>{envelopeCollectionOptions.filter(([id]) => id !== "live").map(([value,label]) => <option key={value} value={value}>{label}</option>)}</select></label>
         <label className="client-envelope-search"><Search size={16} /><input aria-label="Buscar figurinha" placeholder="Jogador ou raridade" value={query} onChange={e => setQuery(e.target.value)} /></label>
       </div>
       {matching.length ? <div className="client-envelope-ownedGrid">{matching.map(e => {
         const reward = rewardOf(e);
         return <article className="client-envelope-found" key={e.id} data-rarity={reward.rarity}>
-          <div className="client-envelope-foundPhoto"><EnvelopeRewardPhoto player={reward.player} rarity={reward.rarity} thumbnail width={580} height={768} /></div>
+          <EnvelopeCollectionCard player={reward.player} rarity={reward.rarity} catalogId={e.pack ?? "lendas"} />
           <div className="client-envelope-foundBody"><span className="client-envelope-rarity">{reward.rarity}</span><h3>{reward.player}</h3>
             <p>{packs[e.pack ?? "lendas"].name} · {date(e.openedAt!)}</p>
           </div>
@@ -187,7 +190,7 @@ export function ClientEnvelopeCollection({ customerId, administrativeSimulation 
     }}><Trash2 size={14} /> Limpar simulação</button>}
     <dialog ref={confirm} className="client-pack-checkout pack-buy-dialog" aria-labelledby="pack-checkout-title">
       <div className="client-checkout-header"><span>Seu pacotinho</span><button type="button" aria-label="Fechar detalhes" onClick={() => confirm.current?.close()}><X size={22} /></button></div>
-      <div className="pack-buy-body"><div className="client-checkout-product"><PackArtwork pack={pack} /><div><span className="client-checkout-eyebrow">PACOTINHOS DOS CARAS</span><h2 id="pack-checkout-title">{packs[pack].name}</h2><div className="client-pack-offer"><del className="client-pack-original">{packOffer(pack).original}</del><span className="client-pack-discount">−{packOffer(pack).discount}</span></div><strong>R$ {packs[pack].price}</strong><p>1 figurinha física por pacotinho</p></div></div>
+      <div className="pack-buy-body"><div className="client-checkout-product"><PackArtwork pack={pack} /><div><span className="client-checkout-eyebrow">PACOTINHOS DOS CARAS</span><h2 id="pack-checkout-title">{packs[pack].name}</h2><div className="client-pack-offer">{pack === "natal" ? <span className="client-pack-discount">Edição de Natal</span> : <><del className="client-pack-original">{packOffer(pack).original}</del><span className="client-pack-discount">-{packOffer(pack).discount}</span></>}</div><strong>R$ {packs[pack].price}</strong><p>1 figurinha física por pacotinho</p></div></div>
       <EnvelopeRarities />
       <details className="client-checkout-players"><summary>Ver os {packs[pack].players.length} jogadores</summary><p>{packs[pack].players.join(" · ")}</p><small>Mesma chance entre os jogadores de cada raridade.</small></details>
       <div className="client-checkout-quantity"><span>Quantidade</span><div><button aria-label="Diminuir quantidade" disabled={quantity <= 1} onClick={() => setQuantity(q => q - 1)}>−</button><output aria-live="polite">{quantity}</output><button aria-label="Aumentar quantidade" disabled={quantity >= 10} onClick={() => setQuantity(q => q + 1)}>+</button></div></div>

@@ -70,7 +70,7 @@ const categories = [
 ] as const;
 type Phase = "closed" | "opening" | "revealed";
 
-export function EnvelopeStudio({ embedded = false, packCount = 1, onOpenNext, nextPackName, onBatchOpen, onReveal, onCollection, onExit, reward, packName, packImage = "/envelopes/envelope-master-v1.webp" }: { embedded?: boolean; packCount?: number; onOpenNext?: () => void; nextPackName?: string; onBatchOpen?: (sound: boolean) => Promise<void>; packName?: string; packImage?: string; reward?: { player: string; rarity: string }; onReveal?: () => void; onCollection?: () => void; onExit?: () => void }) {
+export function EnvelopeStudio({ embedded = false, packCount = 1, onOpenNext, nextPackName, onBatchOpen, onReveal, onCollection, onExit, reward, packName, packImage = "/envelopes/envelope-master-v1.webp", cardBackImage = "/envelopes/card-back-v1.webp" }: { embedded?: boolean; packCount?: number; onOpenNext?: () => void; nextPackName?: string; onBatchOpen?: (sound: boolean) => Promise<void>; packName?: string; packImage?: string; cardBackImage?: string; reward?: { player: string; rarity: string }; onReveal?: () => void; onCollection?: () => void; onExit?: () => void }) {
   const Root = embedded ? "section" : "main";
   const [category, setCategory] = useState(0);
   const [phase, setPhase] = useState<Phase>("closed");
@@ -172,7 +172,7 @@ export function EnvelopeStudio({ embedded = false, packCount = 1, onOpenNext, ne
         {!onReveal && !onBatchOpen && <div className={styles.tabs} role="group" aria-label="Variação visual do envelope">{categories.map((item, index) => <button type="button" key={item.id} aria-pressed={category === index} disabled={phase === "opening"} onClick={() => reset(index)}>{item.name}</button>)}</div>}
         <div className={styles.stage}>
           {onBatchOpen && phase === "opening" && <div className="envelope-batch-cards" aria-hidden="true">
-            {[0, 1, 2].slice(0, packCount).map(i => <Image key={i} src="/envelopes/card-back-v1.webp" alt="" width={150} height={200} unoptimized
+            {[0, 1, 2].slice(0, packCount).map(i => <Image key={i} src={cardBackImage} alt="" width={150} height={200} unoptimized
               style={{animationDelay: `${.68 + i * .105}s`, rotate: `${(i - 1) * 7}deg`}} />)}
           </div>}
           <div className={styles.halo} aria-hidden="true" />
@@ -185,7 +185,7 @@ export function EnvelopeStudio({ embedded = false, packCount = 1, onOpenNext, ne
               onPointerUp={() => { cardDrag.current = null; setTilt({ x: 0, y: 0 }); }} onPointerCancel={() => { cardDrag.current = null; setTilt({ x: 0, y: 0 }); }}
               onKeyDown={event => { if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Enter", " ", "Escape"].includes(event.key)) event.preventDefault(); if (event.key === "Enter" || event.key === " ") setBack(value => !value); if (event.key === "Escape") setTilt({ x: 0, y: 0 }); if (event.key.startsWith("Arrow")) setTilt(value => ({ x: Math.max(-26, Math.min(26, value.x + (event.key === "ArrowUp" ? 6 : event.key === "ArrowDown" ? -6 : 0))), y: Math.max(-26, Math.min(26, value.y + (event.key === "ArrowRight" ? 6 : event.key === "ArrowLeft" ? -6 : 0))) })); }}>
             <div className={styles.cardSpinner}>
-              <div className={styles.cardBack}><Image src="/envelopes/card-back-v1.webp" alt="" fill sizes="230px" unoptimized /><Image className={styles.backCrest} src="/brand/crest-v2.webp" width={92} height={106} alt="" unoptimized /><span>OS CARAS DAS LEGENDS</span></div>
+              <div className={styles.cardBack}><Image src={cardBackImage} alt="" fill sizes="230px" unoptimized />{cardBackImage === "/envelopes/card-back-v1.webp" && <><Image className={styles.backCrest} src="/brand/crest-v2.webp" width={92} height={106} alt="" unoptimized /><span>OS CARAS DAS LEGENDS</span></>}</div>
               <div className={styles.cardFront}><div className={styles.rarity}>{reward?.rarity ?? "OURO"} · {reward ? "REVELADA" : "EXEMPLO VISUAL"}</div><div className={styles.cardPhoto}><Image src={reward ? envelopeRewardImage(reward.player, reward.rarity) : "/landing/arremates/messi-ouro.webp"} alt={reward ? reward.player + " " + reward.rarity : "Foto de referência: figurinha Messi Ouro"} fill sizes="230px" unoptimized /></div><strong>{reward?.player ?? "Lionel Messi"}</strong><small>{reward ? packName : "Foto real do nosso acervo"}</small></div>
             </div>
             <span className="envelope-cardReflection" aria-hidden="true" style={{ background: `radial-gradient(ellipse at ${50 + tilt.y * 1.5}% ${35 + tilt.x * 1.5}%, #fff6, transparent 65%)` }} />

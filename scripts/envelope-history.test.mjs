@@ -22,7 +22,9 @@ function server() {
       },
     };return q;
   }};
+  const collections={};vm.runInNewContext(compile("src/lib/envelope-collections.ts"),{exports:collections});
   const exports={};vm.runInNewContext(compile("src/lib/envelopes-server.ts"),{exports,require:n=>({
+    "@/lib/envelope-collections":collections,
     "@/lib/supabase/admin":{createAdminClient:()=>db},
     "@/lib/envelope-access-server":{requireEnvelopeAccess:async()=>({sales_enabled:true})},
     "@/lib/lots":{nextShippingDate:()=>"2026-12-15",shippingDateForReceivedDate:()=>"2026-12-15"},"@/lib/dates":{spToday:()=>""},

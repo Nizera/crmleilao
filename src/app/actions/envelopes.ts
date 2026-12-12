@@ -10,6 +10,7 @@ import { allow } from "@/lib/ratelimit";
 import { rethrowIfRedirect, type ActionResult } from "@/lib/result";
 import { envelopeImage } from "@/lib/envelope-images";
 import { ensureEnvelopePix, getEnvelopeOrder, loadEnvelopePanel, syncEnvelopeOrder, reconcileEnvelopePayments, loadEnvelopeCollectionPage, loadEnvelopeOrdersPage, loadEnvelopeUnits } from "@/lib/envelopes-server";
+import type { EnvelopeCollection } from "@/lib/envelope-collections";
 import type { EnvelopeOrder, EnvelopePanelState, EnvelopeUnit } from "@/lib/envelopes";
 
 function refresh() { for (const path of ["/painel/envelopes", "/admin/pacotinhos", "/admin/relatorios", "/admin/envios"]) revalidatePath(path); }
@@ -21,7 +22,7 @@ export async function getEnvelopePanelAction(): Promise<ActionResult<EnvelopePan
 export async function createEnvelopeOrderAction(input: { requestKey: string; catalogId?: string; quantity: number; expectedUnitPrice?: number; kind: "pack" | "freight"; shippingDate?: string }): Promise<ActionResult<{ order: EnvelopeOrder; warning?: string }>> {
   try {
     const { customer } = await requireCustomer(); await requireEnvelopeAccess(customer.id);
-    const parsed = z.object({ requestKey: z.uuid(), catalogId: z.enum(["lendas", "estrelas", "desafiante"]).optional(), quantity: z.number().int().min(1).max(10), expectedUnitPrice: z.number().int().positive().optional(), kind: z.enum(["pack", "freight"]), shippingDate: z.iso.date().optional() }).parse(input);
+    const parsed = z.object({ requestKey: z.uuid(), catalogId: z.enum(["lendas", "estrelas", "desafiante", "natal"]).optional(), quantity: z.number().int().min(1).max(10), expectedUnitPrice: z.number().int().positive().optional(), kind: z.enum(["pack", "freight"]), shippingDate: z.iso.date().optional() }).parse(input);
     if (!await allow("store-checkout", "envelope:" + customer.id)) throw new Error("Aguarde um momento antes de tentar novamente.");
     // Frete com data paga só aquela data de envio; sem data, o banco mira a
     // primeira data em aberto com frete devido.
@@ -76,14 +77,15 @@ export async function openEnvelopeBatchAction(ids: string[]): Promise<ActionResu
     }) };
   } catch (e) { return errorResult(e); }
 }
-export async function getEnvelopeHistoryAction(kind: "collection" | "orders", offset: number, query = "") {
+export async function getEnvelopeHistoryAction(kind: "collection" | "orders", offset: number, query = "", collection: EnvelopeCollection = "all") {
   try {
     const { customer } = await requireCustomer(); await requireEnvelopeAccess(customer.id);
     z.enum(["collection", "orders"]).parse(kind); z.number().int().min(0).max(1000000).parse(offset);
     z.string().max(100).parse(query);
+    z.enum(["all", "lendas", "estrelas", "desafiante", "natal", "live"]).parse(collection);
     if (!await allow("loyalty-read", "envelope:" + customer.id)) throw new Error("Aguarde para carregar mais.");
     if (kind === "orders") return { ok: true as const, kind, ...await loadEnvelopeOrdersPage(customer.id, offset) };
-    return { ok: true as const, kind, ...await loadEnvelopeCollectionPage(customer.id, offset, query) };
+    return { ok: true as const, kind, ...await loadEnvelopeCollectionPage(customer.id, offset, query, collection) };
   } catch (e) { return errorResult(e); }
 }
 export async function handleEnvelopeLogisticsAction(id: string, action: "box" | "reopen" | "reschedule", day?: string): Promise<ActionResult<null>> {
@@ -106,13 +108,13 @@ export async function configureEnvelopesAction(form: FormData): Promise<ActionRe
       const fee = z.coerce.number().min(0).max(100).parse(form.get("fee_percent"));
       values = { enabled: form.get("enabled") === "on", fee_percent: fee };
     } else {
-      z.enum(["lendas", "estrelas", "desafiante"]).parse(id);
+      z.enum(["lendas", "estrelas", "desafiante", "natal"]).parse(id);
       const price = z.coerce.number().positive().max(100000).parse(String(form.get("price") ?? "").replace(",", "."));
       const players = z.array(z.string().trim().min(1)).min(1).max(100).parse(String(form.get("players") ?? "").split(/\r?\n/).map(x => x.trim()).filter(Boolean));
       const chances = [0, 1, 2, 3].map(i => z.coerce.number().min(0).max(100).parse(String(form.get("chance_" + i)).replace(",", ".")));
       if (Math.abs(chances.reduce((a, b) => a + b, 0) - 100) > 0.000001) throw new Error("As probabilidades precisam somar 100%.");
       for (const player of players) for (const rarity of ["Lilás", "Bronze", "Prata", "Dourada"]) if (!envelopeImage(player, rarity)) throw new Error(`Falta imagem de ${player} ${rarity}.`);
-      const image = z.enum(["/envelopes/envelope-lendas-named-v2.png", "/envelopes/envelope-estrelas-named-v2.png", "/envelopes/envelope-desafiante-named-v2.png"]).parse(form.get("image"));
+      const image = z.enum(["/envelopes/envelope-lendas-named-v2.png", "/envelopes/envelope-estrelas-named-v2.png", "/envelopes/envelope-desafiante-named-v2.png", "/envelopes/envelope-natal-named-v2.webp"]).parse(form.get("image"));
       values = { image, price_cents: Math.round(price * 100), players: [...new Set(players)], chances, active: form.get("active") === "on" };
     }
     const { error } = await db.rpc("configure_envelopes_atomic", {p_actor:profile.id, p_catalog:id || null, p_values:values});
@@ -147,7 +149,7 @@ export async function grantEnvelopePacksAction(form: FormData): Promise<ActionRe
     if (profile.role === "viewer") throw new Error("Seu perfil é somente leitura.");
     const parsed = z.object({
       customer_id: z.uuid(),
-      catalog_id: z.enum(["lendas", "estrelas", "desafiante"]),
+      catalog_id: z.enum(["lendas", "estrelas", "desafiante", "natal"]),
       quantity: z.coerce.number().int().min(1).max(10),
       shipping_date: z.iso.date(),
       reason: z.string().trim().min(1).max(2000),
