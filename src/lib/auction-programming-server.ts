@@ -13,7 +13,7 @@ export async function saveProgram(input:ProgramInput,actor:string,source:"crm"|"
  const p=programSchema.parse(input);
  if(p.publish&&(Date.parse(p.startsAt)<=Date.now()||!p.lots.length||p.lots.some(l=>!l.imagePath)))throw new Error("Confira o horário futuro e a foto de cada lote.");
  const {data,error}=await createAdminClient().rpc("save_auction_program",{
-  p_id:p.id,p_revision:p.revision,p_header:{title:p.title,startsAt:p.startsAt,...programScope(),source,externalId},
+  p_id:p.id,p_revision:p.revision,p_header:{title:p.title,startsAt:p.startsAt,modality:p.modality,endsAt:p.endsAt,...programScope(),source,externalId},
   p_lots:p.lots,p_publish:p.publish,p_actor:actor,
  });
  if(error){if(error.code==="23505")throw new Error("Já existe uma programação publicada neste grupo. Aguarde ou cancele antes de agendar outra.");throw new Error(error.message);}
@@ -22,7 +22,7 @@ export async function saveProgram(input:ProgramInput,actor:string,source:"crm"|"
 export async function loadPrograms(id?:string,live=false) {
  const db=createAdminClient();
  const lotFields=!id?"id,position,title,leader_cents,execution_status,sync_status,updated_at":live?
-  "id,position,title,image_path,final_image_path,start_cents,increment_cents,buy_now_cents,execution_status,opened_at,cutoff,closed_at,close_reason,leader_cents,crm_lot_id,sync_status,updated_at":"*";
+  "id,position,title,image_path,final_image_path,start_cents,increment_cents,buy_now_cents,option_cents,execution_status,opened_at,cutoff,closed_at,close_reason,leader_cents,crm_lot_id,sync_status,updated_at":"*";
  let query=db.from("auction_programs").select(`*,auction_program_lots(${lotFields})`).order("created_at",{ascending:false}).limit(20);
  if(id)query=query.eq("id",id);
  const [programs,heartbeat]=await Promise.all([query,db.from("auction_agent_heartbeat").select("last_seen,paused").eq("instance",programScope().instance).maybeSingle()]);
