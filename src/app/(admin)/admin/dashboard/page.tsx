@@ -42,6 +42,8 @@ import { FreightPeriodCard } from "@/components/admin/dashboard/freight-week-car
 import { PipelineChart, RevenueChart } from "@/components/admin/dashboard/lazy-charts";
 import { ClosingCard } from "@/components/admin/dashboard/closing-card";
 import { resolveAuctionPeriod } from "@/lib/auction-period";
+import { loadLiveProgram } from "@/lib/auction-programming-server";
+import { AuctionLiveCard } from "@/components/admin/dashboard/auction-live-card";
 import { dashboardPendingLinks } from "@/lib/admin-list-filters";
 
 export const metadata = { title: "Dashboard" };
@@ -105,7 +107,7 @@ export default async function DashboardPage({
 }: {
   searchParams: Promise<{ d?: string; from?: string; to?: string }>;
 }) {
-  await requireAdmin();
+  const { profile } = await requireAdmin();
   const { d, from, to } = await searchParams;
   const today = spToday();
   let period = resolveAuctionPeriod(isIsoDay(d) ? d : today);
@@ -117,7 +119,7 @@ export default async function DashboardPage({
   }
   const day = period.day;
 
-  const s = await getDashboardStats(day, period.from, period.to);
+  const [s, liveProgram] = await Promise.all([getDashboardStats(day, period.from, period.to), loadLiveProgram()]);
 
   const monthLabel = spMonthLabel(today);
   const prevMonthLabel = spPrevMonthLabel(today);
@@ -189,6 +191,8 @@ export default async function DashboardPage({
       <DashboardDatePicker key={period.from + period.to} period={period} today={today} />
       {periodError && <p role="alert" className="text-sm text-destructive">{periodError} Mostrando o dia completo de {formatDateBR(day)}.</p>}
       <p className="-mt-3 text-xs text-muted-foreground">Período selecionado: {period.label}. Fechamento e frete usam a data e hora do pagamento. Envios usam a data prevista de envio nos dias abrangidos pelo filtro. Os demais indicadores e listas consideram os lotes cadastrados nesse intervalo. Somente faturamento do mês e acumulado são gerais, sem o corte do filtro.</p>
+
+      <AuctionLiveCard initial={liveProgram} canEdit={profile.role !== "viewer"} />
 
       {/* KPIs financeiros */}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">

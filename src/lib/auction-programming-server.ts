@@ -1,7 +1,7 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { programSchema,programImagesReady, type AuctionProgram, type ProgramInput } from "./auction-programming";
+import { programSchema,programImagesReady,programShowsOnDashboard,pauseStateOf, type AuctionProgram, type LiveAuctionProgram, type ProgramInput } from "./auction-programming";
 
 export function programScope() {
  const instance=process.env.CRM_AGENT_INSTANCE,groupJid=process.env.CRM_AGENT_GROUP_JID;
@@ -31,6 +31,22 @@ export async function loadPrograms(id?:string,live=false) {
  for(const p of rows)p.auction_program_lots.sort((a,b)=>a.position-b.position);
  for(const p of rows)for(const l of p.auction_program_lots)l.display_image_path=l.final_image_path??l.image_path;
  return {programs:rows,heartbeat:heartbeat.data??null,serverTime:new Date().toISOString()};
+}
+// Programa do agente rolando agora (em andamento ou pausado), para o
+// dashboard. Sem leilão ao vivo — ou sem a estrutura configurada —
+// retorna null e o dashboard simplesmente não mostra o cartão.
+export async function loadLiveProgram():Promise<LiveAuctionProgram|null> {
+ try{
+  const scope=programScope();
+  const {data,error}=await createAdminClient().from("auction_programs")
+   .select("id,title,status,starts_at,modality,revision,pause_state")
+   .eq("instance",scope.instance).eq("group_jid",scope.groupJid)
+   .in("status",["pending","scheduled","running"])
+   .order("created_at",{ascending:false}).limit(5);
+  if(error||!data)return null;
+  const live=data.find(p=>programShowsOnDashboard(p));
+  return live?{...live,pause_state:pauseStateOf(live)}:null;
+ }catch{return null;}
 }
 export async function readBytes(request:Request,limit=3_000_000) {
  const chunks:Uint8Array[]=[];let size=0;const reader=request.body?.getReader();if(!reader)throw new Error("Imagem ausente.");

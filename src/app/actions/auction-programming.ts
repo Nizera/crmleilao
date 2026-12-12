@@ -12,6 +12,15 @@ export async function saveAuctionProgram(input:unknown) {
   const data=await saveProgram(parsed.data,profile.id);revalidatePath("/admin/programacao");return {ok:true as const,data};
  }catch(e){rethrowIfRedirect(e);return {ok:false as const,error:e instanceof Error?e.message:"Não foi possível salvar."};}
 }
+export async function setAuctionProgramPaused(id:string,paused:boolean) {
+ try{const {profile}=await requireAdmin();if(profile.role==="viewer")return {ok:false as const,error:"Seu acesso é somente leitura."};
+  const check=programSchema.shape.id.safeParse(id);if(!check.success||typeof paused!=="boolean")return {ok:false as const,error:"Pedido inválido."};
+  const {data,error}=await createAdminClient().rpc("set_auction_program_paused",{p_id:id,p_paused:paused,p_actor:profile.id});
+  if(error)throw new Error(error.message);
+  revalidatePath("/admin/programacao");revalidatePath(`/admin/programacao/${id}`);revalidatePath("/admin/dashboard");
+  return {ok:true as const,data:data as {id:string;status:string;pause_state:string;revision:number;command:string|null}};
+ }catch(e){rethrowIfRedirect(e);return {ok:false as const,error:e instanceof Error?e.message:"Não foi possível pausar ou retomar o leilão."};}
+}
 export async function cancelAuctionProgram(id:string,revision:number) {
  try{const {profile}=await requireAdmin();if(profile.role==="viewer")return {ok:false as const,error:"Seu acesso é somente leitura."};
   const check=programSchema.shape.id.safeParse(id);if(!check.success||!Number.isInteger(revision))return {ok:false as const,error:"Pedido inválido."};

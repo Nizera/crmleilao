@@ -48,7 +48,7 @@ test('limpeza exige lote encerrado e sincronizado; imediato e valores fracionado
  const require=createRequire(import.meta.url);
  const source=(await readFile('src/lib/auction-programming.ts','utf8')).replace('"zod"',JSON.stringify(pathToFileURL(require.resolve('zod')).href));
  const js=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext}}).outputText;
- const {pollOptionCents,programImagesReady,programLotSchema,programSchema,programValidationMessage}=await import('data:text/javascript;base64,'+Buffer.from(js).toString('base64'));
+ const {pollOptionCents,programImagesReady,programLotSchema,programSchema,programValidationMessage,canToggleProgramPause,programShowsOnDashboard,nextPauseAction}=await import('data:text/javascript;base64,'+Buffer.from(js).toString('base64'));
  const sold={execution_status:'closed',sync_status:'registered',leader_cents:2000,crm_lot_id:'lot'};
  assert.equal(programImagesReady([sold]),true);
  assert.equal(programImagesReady([{...sold,crm_lot_id:null}]),false);
@@ -80,6 +80,20 @@ test('limpeza exige lote encerrado e sincronizado; imediato e valores fracionado
  assert.equal(programSchema.safeParse({...base,modality:'poll',endsAt:'2099-12-06T20:00:00Z',lots:[lot]}).success,false);
  assert.equal(programSchema.safeParse({...base,lots:[pollLot]}).success,false);
  assert.equal(programSchema.safeParse({...base,endsAt:'2099-12-06T20:00:00Z',lots:[lot]}).success,false);
+ assert.equal(canToggleProgramPause({status:'running'}),true);
+ assert.equal(canToggleProgramPause({status:'scheduled'}),true);
+ assert.equal(canToggleProgramPause({status:'draft'}),false);
+ assert.equal(canToggleProgramPause({status:'completed'}),false);
+ assert.equal(programShowsOnDashboard({status:'running',pause_state:'running'}),true);
+ assert.equal(programShowsOnDashboard({status:'scheduled',pause_state:'running'}),false);
+ assert.equal(programShowsOnDashboard({status:'scheduled',pause_state:'paused'}),true);
+ assert.equal(programShowsOnDashboard({status:'running',pause_state:'pausing'}),true);
+ assert.equal(programShowsOnDashboard({status:'completed',pause_state:'paused'}),false);
+ assert.equal(programShowsOnDashboard({status:'pending',pause_state:'running'}),false);
+ assert.equal(nextPauseAction({pause_state:'paused'}),'resume');
+ assert.equal(nextPauseAction({pause_state:'pausing'}),'resume');
+ assert.equal(nextPauseAction({pause_state:'running'}),'pause');
+ assert.equal(nextPauseAction({pause_state:'resuming'}),'pause');
  assert.equal(programSchema.safeParse({...base,modality:'poll',endsAt:'2099-12-06T20:00:00Z',lots:[{...pollLot,buyNowCents:null,optionCents:pollOptionCents(500,500,12).concat(6500)}]}).success,false);
 });
 
@@ -135,4 +149,80 @@ test('foto do lote aceita colar imagem com Ctrl+V no mesmo fluxo de upload',asyn
  assert.match(form,/clipboardData\.items/);
  assert.match(form,/void attach\(lotId,file\)/);
  assert.match(form,/Ctrl/);
+});
+test('pausar/retomar é idempotente, confirma no ack e erro volta ao estado anterior',async()=>{
+ const db=new PGlite();try{
+ await db.exec(`create role anon;create role authenticated;create role service_role;
+ create function is_admin() returns boolean language sql as $$select false$$;
+ create table lots(id uuid primary key default gen_random_uuid());`);
+ await db.exec(await readFile(migration,'utf8'));
+ await db.exec(await readFile('supabase/migrations/20261212160000_auction_programming_poll.sql','utf8'));
+ await db.exec(await readFile('supabase/migrations/20261212190000_auction_program_pause.sql','utf8'));
+ const id='dddddddd-dddd-4ddd-8ddd-dddddddddddd',draft='eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+ const header={title:'Teste',startsAt:'2099-12-04T20:00:00Z',instance:'test',groupJid:'pausa@g.us',source:'crm'};
+ const lots=[{id:'ffffffff-ffff-4fff-8fff-ffffffffffff',title:'Lote 01',startCents:500,incrementCents:500,buyNowCents:2000,imagePath:`programming/${id}/photo.jpg`}];
+ const save=async(pid,rev,publish,values=lots)=>(await db.query('select save_auction_program($1,$2,$3::jsonb,$4::jsonb,$5,$6) result',[pid,rev,JSON.stringify(header),JSON.stringify(values),publish,'admin'])).rows[0].result;
+ const setPaused=async(pid,paused)=>(await db.query('select set_auction_program_paused($1,$2,$3) result',[pid,paused,'admin'])).rows[0].result;
+ const program=async(pid=id)=>(await db.query('select status,pause_state,error_code,revision from auction_programs where id=$1',[pid])).rows[0];
+ const commands=async(kind)=>(await db.query('select id,kind,manifest,status from auction_program_commands where program_id=$1 and kind=$2 order by created_at,revision',[id,kind])).rows;
+ const ack=async(kind,error=null)=>{const pending=(await commands(kind)).find(c=>c.status==='pending');assert.ok(pending,`comando ${kind} pendente`);await db.query('select ack_auction_program($1,$2,$3)',[pending.id,'worker',error]);};
+ await save(id,0,false,[{...lots[0],imagePath:null}]);
+ await assert.rejects(setPaused(id,true),/publicado e ativo/);
+ await db.query('insert into auction_program_images(path,program_id)values($1,$2)',[`programming/${id}/photo.jpg`,id]);
+ await save(id,1,true);
+ assert.equal((await program()).status,'pending');
+ // Pausar ainda aguardando o agente (pending) também vale; repetir não duplica.
+ assert.equal((await setPaused(id,true)).command,'pause');
+ assert.equal((await setPaused(id,true)).command,null);
+ assert.equal((await commands('pause')).length,1);
+ assert.deepEqual((await commands('pause'))[0].manifest,{id,modality:'text'});
+ assert.equal((await program()).pause_state,'pausing');
+ // Retomar antes do ack enfileira depois da pausa; ack da pausa não sobrescreve.
+ assert.equal((await setPaused(id,false)).command,'resume');
+ assert.equal((await setPaused(id,false)).command,null);
+ await ack('publish');
+ assert.equal((await program()).status,'scheduled');
+ await ack('pause');
+ assert.equal((await program()).pause_state,'resuming');
+ await ack('resume');
+ assert.equal((await program()).pause_state,'running');
+ // Pausa confirmada no ack; pausar de novo é no-op.
+ await setPaused(id,true);await ack('pause');
+ assert.equal((await program()).pause_state,'paused');
+ assert.equal((await setPaused(id,true)).command,null);
+ // Erro do worker ao retomar volta para pausado e permite tentar de novo.
+ await setPaused(id,false);await ack('resume','worker_offline');
+ assert.equal((await program()).pause_state,'paused');
+ assert.equal((await program()).error_code,'worker_offline');
+ await setPaused(id,false);await ack('resume');
+ assert.equal((await program()).pause_state,'running');
+ assert.equal((await program()).error_code,null);
+ // Erro ao pausar volta para rodando, sem mandar o programa para revisão.
+ await setPaused(id,true);await ack('pause','sem_conexao');
+ assert.equal((await program()).pause_state,'running');
+ assert.equal((await program()).status,'scheduled');
+ // Rascunho e programa encerrado não pausam nem retomam.
+ await save(draft,0,false,[]);
+ await assert.rejects(setPaused(draft,true),/publicado e ativo/);
+ await assert.rejects(setPaused(draft,false),/publicado e ativo/);
+ const permissions=(await db.query(`select has_function_privilege('authenticated','set_auction_program_paused(uuid,boolean,text)','execute') client,
+ has_function_privilege('service_role','set_auction_program_paused(uuid,boolean,text)','execute') service`)).rows[0];
+ assert.deepEqual(permissions,{client:false,service:true});
+ }finally{await db.close();}
+});
+test('botão pausar/retomar aparece na tela ao vivo e no dashboard só com leilão rolando',async()=>{
+ const live=await readFile('src/components/admin/auction-program-live.tsx','utf8');
+ const control=await readFile('src/components/admin/auction-program-pause-control.tsx','utf8');
+ const card=await readFile('src/components/admin/dashboard/auction-live-card.tsx','utf8');
+ const dashboard=await readFile('src/app/(admin)/admin/dashboard/page.tsx','utf8');
+ assert.match(live,/AuctionProgramPauseControl/);
+ assert.match(control,/Pausar leilão/);
+ assert.match(control,/Retomar leilão/);
+ assert.match(control,/Confirmar pausa/);
+ assert.match(control,/setAuctionProgramPaused/);
+ assert.match(card,/AuctionProgramPauseControl/);
+ assert.match(card,/programShowsOnDashboard/);
+ assert.match(card,/if\(!program\)return null/);
+ assert.match(dashboard,/AuctionLiveCard/);
+ assert.match(dashboard,/loadLiveProgram/);
 });
