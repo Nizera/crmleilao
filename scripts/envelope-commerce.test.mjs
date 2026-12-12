@@ -39,6 +39,9 @@ test('pacotinhos: compra, Pix idempotente, abertura única, declaração, frete,
     await db.exec(await fs.readFile('scripts/envelope-final-db.test.sql','utf8'));
     await db.exec(await fs.readFile('supabase/releases/envelope_public_access.sql','utf8'));
     await db.exec(await fs.readFile('scripts/envelope-public-access-db.test.sql','utf8'));
+    await db.exec(await migration('20261204123310_fix_envelope_lilac_rarity_encoding.sql'));
+    const natal = await fs.readFile('scripts/envelope-natal-db.test.sql','utf8');
+    await db.exec(natal.replace('-- RELEASE_SQL_INSERTED_BY_RUNNER',await fs.readFile('supabase/releases/envelope_natal_2026.sql','utf8')));
     const { rows } = await db.query('select count(*)::int n from envelope_orders');
     assert.equal(rows[0].n, 0, 'transactional test leaves no real purchases');
     assert.equal((await db.query('select enabled from envelope_settings')).rows[0].enabled, false);

@@ -5,6 +5,7 @@ import { createPixOrder, getOrder, qrFrom, targetChargeStatus, type MpOrder } fr
 import { nextShippingDate, shippingDateForReceivedDate } from "@/lib/lots";
 import { spToday } from "@/lib/dates";
 import type { EnvelopeOrder, EnvelopePanelState, EnvelopeUnit } from "@/lib/envelopes";
+import { isEnvelopeCollection, type EnvelopeCollection } from "@/lib/envelope-collections";
 
 export async function getEnvelopeOrder(id: string, customerId?: string): Promise<EnvelopeOrder> {
   let query = createAdminClient().from("envelope_orders").select("*").eq("id", id);
@@ -121,9 +122,14 @@ export async function loadEnvelopeOrdersPage(customerId: string, offset: number)
   if (error) throw error;
   return {items:data as EnvelopeOrder[],total:count ?? 0};
 }
-export async function loadEnvelopeCollectionPage(customerId: string, offset: number, search = "") {
-  let query = createAdminClient().from("envelope_units").select(unitSelect,{count:"exact"})
+export async function loadEnvelopeCollectionPage(customerId: string, offset: number, search = "", collection: EnvelopeCollection = "all") {
+  if (!isEnvelopeCollection(collection)) throw new Error("Coleção inválida.");
+  const columns = collection !== "all" && collection !== "live"
+    ? unitSelect.replace("order:envelope_orders(", "order:envelope_orders!inner(") : unitSelect;
+  let query = createAdminClient().from("envelope_units").select(columns,{count:"exact"})
     .eq("customer_id",customerId).not("opened_at","is",null);
+  if (collection === "live") query = query.is("order_id", null);
+  else if (collection !== "all") query = query.eq("order.catalog_id", collection);
   const term = search.replace(/[%_,().]/g, " ").trim();
   if (term) query = query.or(`player.ilike.%${term}%,rarity.ilike.%${term}%`);
   const {data,error,count} = await query.order("opened_at",{ascending:false}).order("id").range(offset,offset+23);

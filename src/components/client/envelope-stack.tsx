@@ -8,7 +8,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { envelopeRewardImage } from "@/lib/envelope-reward-image";
 import { playEnvelopeSound } from "./envelope-sound";
 
-type Item = { id: string; type: string; name: string; image: string };
+type Item = { id: string; type: string; name: string; image: string; cardBackImage?: string };
 type Reward = { player: string; rarity: string };
 export function EnvelopeStack({ items, single, batch, empty, onCollection, initialIds = [] }: {
   initialIds?: string[]; items: Item[]; single: (id: string) => void; batch: (ids: string[]) => Promise<Reward[]>; empty: ReactNode; onCollection?: () => void;
@@ -89,7 +89,7 @@ export function EnvelopeStack({ items, single, batch, empty, onCollection, initi
   return <div ref={screen} className="client-envelope-opening pack-batch-screen">
     <button className="client-envelope-back" disabled={busy} onClick={() => {select([]); setResults([]);}}>← Meus pacotinhos</button>
     {!results.length && !error && <EnvelopeStudio embedded packName={selection[0].name}
-      packImage={selection[0].image} packCount={selection.length} onBatchOpen={openAll} />}
+      packImage={selection[0].image} cardBackImage={selection[0].cardBackImage} packCount={selection.length} onBatchOpen={openAll} />}
     {error && <div className="client-envelope-empty"><p role="alert">{error}</p>
       <button disabled={busy} className="client-envelope-add" onClick={() => void openAll(sound)}>Retomar abertura</button>
       <p>Os pacotes já abertos mantêm as mesmas figurinhas.</p></div>}

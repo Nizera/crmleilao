@@ -36,14 +36,14 @@ for (const [id, pack] of Object.entries(packs)) {
   });
 }
 
-test('all 80 rewards reuse the existing store image URLs', async () => {
+test('all four packs reuse the existing 80 unique store images', async () => {
   const imageSource=fs.readFileSync(new URL('../src/lib/envelope-images.ts',import.meta.url),'utf8');
   const code=ts.transpileModule(imageSource,{compilerOptions:{module:ts.ModuleKind.ESNext}}).outputText;
   const {envelopeImage}=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
-  let checked=0;
+  let checked=0;const unique=new Set();
   for(const pack of Object.values(packs))for(const player of pack.players)for(const rarity of rarities){
     const file=envelopeImage(player,rarity);
-    assert.ok(file,`${player} ${rarity}`);assert.match(file,/\/storage\/v1\/object\/public\/lot-images\/loyalty-rewards\//);checked++;
+    assert.ok(file,`${player} ${rarity}`);assert.match(file,/\/storage\/v1\/object\/public\/lot-images\/loyalty-rewards\//);checked++;unique.add(file);
   }
-  assert.equal(checked,80);
+  assert.equal(checked,160);assert.equal(unique.size,80);
 });

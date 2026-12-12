@@ -1,4 +1,4 @@
-export type EnvelopeCatalog = { id: string; name: string; price_cents: number; image: string; players: string[]; chances: number[]; active: boolean };
+export type EnvelopeCatalog = { id: string; name: string; price_cents: number; image: string; card_back_image?: string; players: string[]; chances: number[]; active: boolean };
 export type EnvelopeOrder = {
   id: string; code: string; customer_id: string; kind: "pack" | "freight"; catalog_id: string | null;
   quantity: number; snapshot: EnvelopeCatalog; amount_cents: number; status: string;

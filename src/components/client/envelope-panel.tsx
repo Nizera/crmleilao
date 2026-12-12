@@ -1,6 +1,7 @@
 "use client";
 import Image from "next/image";
-import { EnvelopeRewardPhoto } from "./envelope-reward-photo";
+import { EnvelopeCollectionCard } from "./envelope-collection-card";
+import { envelopeCardBack, envelopeCollectionOf, envelopeCollectionOptions, type EnvelopeCollection } from "@/lib/envelope-collections";
 import { envelopePackImage } from "@/lib/envelope-pack-image";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
@@ -21,6 +22,7 @@ export function EnvelopePanel({ initial, customerId }: { initial: EnvelopePanelS
   const [batchIds, setBatchIds] = useState<string[]>([]);
   const [message, setMessage] = useState(""), [pending, setPending] = useState(false), [query, setQuery] = useState("");
   const [historyBusy, setHistoryBusy] = useState(false);
+  const [collectionFilter, setCollectionFilter] = useState<EnvelopeCollection>("all");
   const [searchResults, setSearchResults] = useState<EnvelopeUnit[] | null>(null);
   const [searchTotal, setSearchTotal] = useState(0);
   const dialog = useRef<HTMLDialogElement>(null), lock = useRef(false), key = useRef("");
@@ -31,7 +33,7 @@ export function EnvelopePanel({ initial, customerId }: { initial: EnvelopePanelS
   const current = data.units.find(u => u.id === active);
   const nextUnit = ready.find(u => u.order?.catalog_id === current?.order?.catalog_id) ?? ready[0];
   const normalized = (value: string) => value.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-  const matches = searchResults ?? collection.filter(u => normalized(`${u.player} ${u.rarity} ${u.order?.snapshot.name ?? "Prêmio sorteio live"}`).includes(normalized(query.trim())));
+  const matches = searchResults ?? collection.filter(u => (collectionFilter === "all" || envelopeCollectionOf(u) === collectionFilter) && normalized(`${u.player} ${u.rarity} ${u.order?.snapshot.name ?? "Prêmio sorteio live"}`).includes(normalized(query.trim())));
   const hasShipping = data.hasShipping ?? data.units.some(u => u.order?.status === "paid" && !u.order?.admin_grant_batch && (!u.logistics || (!u.logistics.shipment_id && !u.logistics.cancelled_at)));
   useEffect(() => {
     if ((selected || showPayment) && !dialog.current?.open) dialog.current?.showModal();
@@ -68,26 +70,28 @@ export function EnvelopePanel({ initial, customerId }: { initial: EnvelopePanelS
     finally { lock.current = false; setPending(false); }
   }
   function updateOpened(opened: EnvelopeUnit[]) {
+    setSearchResults(null);
     setData(previous => {
       const newlyOpened = opened.filter(unit => !previous.units.some(old => old.id === unit.id && old.opened_at)).length;
       return {...previous, units:mergeEnvelopeUnits(previous.units,opened),
         collectionTotal:(previous.collectionTotal ?? previous.units.filter(u => u.opened_at).length) + newlyOpened};
     });
   }
-  async function loadHistory(kind: "collection" | "orders", reset = false) {
+  async function loadHistory(kind: "collection" | "orders", reset = false, filter = collectionFilter) {
     if (lock.current) return;
     lock.current = true; setHistoryBusy(true);
     try {
-      reset = reset || (kind === "collection" && !!query.trim() && searchResults === null);
+      const filtered = !!query.trim() || filter !== "all";
+      reset = reset || (kind === "collection" && filtered && searchResults === null);
       const offset = reset ? 0 : kind === "orders" ? data.orders.length : (searchResults ?? collection).length;
-      const result = await getEnvelopeHistoryAction(kind,offset,kind === "collection" ? query : "");
+      const result = await getEnvelopeHistoryAction(kind,offset,kind === "collection" ? query : "",filter);
       if (!result.ok) {setMessage(result.error);return;}
       if (result.kind === "orders") {
         const orders = result.items as EnvelopeOrder[];
         setData(previous => ({...previous, orders:reset ? orders : [...previous.orders,...orders.filter(item => !previous.orders.some(old => old.id === item.id))],ordersTotal:result.total}));
       } else {
         const units = result.items as EnvelopeUnit[];
-        if (query.trim()) {setSearchResults(previous => reset ? units : mergeEnvelopeUnits(previous ?? [],units));setSearchTotal(result.total);}
+        if (filtered) {setSearchResults(previous => reset ? units : mergeEnvelopeUnits(previous ?? [],units));setSearchTotal(result.total);}
         else {setSearchResults(null);setData(previous => ({...previous,units:reset ? [...previous.units.filter(u => !u.opened_at),...units] : mergeEnvelopeUnits(previous.units,units),collectionTotal:result.total}));}
       }
     } catch {setMessage("Não foi possível carregar. Tente novamente.");}
@@ -107,11 +111,11 @@ export function EnvelopePanel({ initial, customerId }: { initial: EnvelopePanelS
         {freight.status === "existing" && <Link href="/painel">Ver pagamentos</Link>}
       </aside>;
     })}
-    {current?.player && current.rarity ? <div className="client-envelope-opening"><button className="client-envelope-back" onClick={() => setActive(null)}>← Meus pacotinhos</button><EnvelopeStudio key={current.id} embedded packName={current.order?.snapshot.name ?? "Prêmio sorteio live"} packImage={current.order?.snapshot.image ?? ""} reward={{ player: current.player, rarity: current.rarity }} onOpenNext={nextUnit ? () => { void open(nextUnit.id); } : undefined} nextPackName={nextUnit?.order?.snapshot.name} onReveal={() => {}} onCollection={() => { setActive(null); setTab("collection"); }} onExit={() => { setActive(null); setTab("ready"); }} /></div>
+    {current?.player && current.rarity ? <div className="client-envelope-opening"><button className="client-envelope-back" onClick={() => setActive(null)}>← Meus pacotinhos</button><EnvelopeStudio key={current.id} embedded packName={current.order?.snapshot.name ?? "Prêmio sorteio live"} packImage={current.order?.snapshot.image ?? ""} cardBackImage={envelopeCardBack(current.order?.catalog_id, current.order?.snapshot)} reward={{ player: current.player, rarity: current.rarity }} onOpenNext={nextUnit ? () => { void open(nextUnit.id); } : undefined} nextPackName={nextUnit?.order?.snapshot.name} onReveal={() => {}} onCollection={() => { setActive(null); setTab("collection"); }} onExit={() => { setActive(null); setTab("ready"); }} /></div>
       : tab === "catalog" ? <section className="client-pack-catalog"><h2>Uma nova Legend espera por você.</h2><p>Escolha seu pacotinho e conheça as possibilidades.</p>
         {!data.enabled && <p role="status">As vendas estão pausadas. Seus pacotes e sua coleção continuam disponíveis.</p>}
-        <div className="client-pack-fan">{[...data.catalog].sort((a, b) => ["estrelas", "lendas", "desafiante"].indexOf(a.id) - ["estrelas", "lendas", "desafiante"].indexOf(b.id)).map(pack => <button key={pack.id} className="client-pack-choice" disabled={!data.enabled || pending} aria-label={`Ver pacotinho ${pack.name}`} onClick={() => choose(pack)}>{artwork(pack)}<span className="client-pack-offer"><del className="client-pack-original">{money(pack.price_cents + 5000)}</del><span className="client-pack-discount">−{(5000 / (pack.price_cents + 5000) * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%</span></span><span className="client-pack-price">{money(pack.price_cents)}</span></button>)}</div><p className="client-pack-hint">Toque em um pacote para ver os detalhes.</p><div className="client-pack-benefits"><span>1 figurinha por pacote</span><span>4 raridades</span></div>
-      </section> : tab === "ready" ? <section><div className="client-envelope-toolbar"><h2>Seus pacotinhos</h2></div><EnvelopeStack key={batchIds.join(",") || "inventory"} initialIds={batchIds} items={ready.map(u => ({ id: u.id, type: u.order?.catalog_id ?? u.order?.snapshot.id ?? "premio", name: u.order?.snapshot.name ?? "Prêmio sorteio live", image: u.order?.snapshot.image ?? "" }))}
+        <div className="client-pack-fan" data-pack-count={data.catalog.length}>{[...data.catalog].sort((a, b) => ["natal", "estrelas", "lendas", "desafiante"].indexOf(a.id) - ["natal", "estrelas", "lendas", "desafiante"].indexOf(b.id)).map(pack => <button key={pack.id} className="client-pack-choice" disabled={!data.enabled || pending} aria-label={`Ver pacotinho ${pack.name}`} onClick={() => choose(pack)}>{artwork(pack)}<span className="client-pack-offer">{pack.id === "natal" ? <span className="client-pack-discount">Edição de Natal</span> : <><del className="client-pack-original">{money(pack.price_cents + 5000)}</del><span className="client-pack-discount">-{(5000 / (pack.price_cents + 5000) * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%</span></>}</span><span className="client-pack-price">{money(pack.price_cents)}</span></button>)}</div><p className="client-pack-hint">Toque em um pacote para ver os detalhes.</p><div className="client-pack-benefits"><span>1 figurinha por pacote</span><span>4 raridades</span></div>
+      </section> : tab === "ready" ? <section><div className="client-envelope-toolbar"><h2>Seus pacotinhos</h2></div><EnvelopeStack key={batchIds.join(",") || "inventory"} initialIds={batchIds} items={ready.map(u => ({ id: u.id, type: u.order?.catalog_id ?? u.order?.snapshot.id ?? "premio", name: u.order?.snapshot.name ?? "Prêmio sorteio live", image: u.order?.snapshot.image ?? "", cardBackImage:envelopeCardBack(u.order?.catalog_id,u.order?.snapshot) }))}
         single={open} onCollection={() => {setActive(null);setTab("collection");}} batch={async ids => {
           const rewards: {player:string;rarity:string}[] = [];
           for (let offset = 0; offset < ids.length; offset += 10) {
@@ -122,7 +126,7 @@ export function EnvelopePanel({ initial, customerId }: { initial: EnvelopePanelS
           }
           return rewards;
         }} empty={<div className="client-envelope-empty"><PackageOpen size={32} /><h3>Nenhum pacotinho aguardando abertura.</h3><button className="client-envelope-add" onClick={() => setTab("catalog")}>Ver pacotinhos</button></div>}/></section>
-      : <section><div className="client-envelope-toolbar"><h2>Minha coleção</h2><form className="client-envelope-search" onSubmit={e => {e.preventDefault();void loadHistory("collection",true);}}><Search size={16} /><input aria-label="Buscar figurinha" placeholder="Jogador ou raridade" value={query} onChange={e => {setQuery(e.target.value);setSearchResults(null);}} /><button disabled={historyBusy} type="submit">Buscar</button></form></div>{matches.length ? <div className="client-envelope-ownedGrid">{matches.map(unit => <article className="client-envelope-found" key={unit.id} data-rarity={unit.rarity}><div className="client-envelope-foundPhoto"><EnvelopeRewardPhoto player={unit.player!} rarity={unit.rarity!} thumbnail width={580} height={768} /></div><div className="client-envelope-foundBody"><span className="client-envelope-rarity">{unit.rarity}</span><h3>{unit.player}</h3><p>{envelopeDelivery(unit)} · {unit.order?.admin_grant_batch ? "Pacote prêmio" : unit.order?.code ?? "Prêmio sorteio live"}</p>{unit.logistics?.shipment?.tracking_code && <p>Rastreio: {unit.logistics.shipment.tracking_code}</p>}</div></article>)}</div> : <p className="client-envelope-empty">{query ? "Nenhuma figurinha encontrada." : "Abra seu primeiro pacotinho para começar sua coleção."}</p>}
+      : <section><div className="client-envelope-toolbar"><h2>Minha coleção</h2><label className="envelope-collection-filter">Coleção<select aria-label="Filtrar por coleção" disabled={historyBusy || pending} value={collectionFilter} onChange={e => {const value = e.target.value as EnvelopeCollection;setCollectionFilter(value);setSearchResults(null);void loadHistory("collection",true,value);}}>{envelopeCollectionOptions.map(([value,label]) => <option key={value} value={value}>{label}</option>)}</select></label><form className="client-envelope-search" onSubmit={e => {e.preventDefault();void loadHistory("collection",true);}}><Search size={16} /><input disabled={historyBusy} aria-label="Buscar figurinha" placeholder="Jogador ou raridade" value={query} onChange={e => {setQuery(e.target.value);setSearchResults(null);}} /><button disabled={historyBusy} type="submit">Buscar</button></form></div>{matches.length ? <div className="client-envelope-ownedGrid">{matches.map(unit => <article className="client-envelope-found" key={unit.id} data-rarity={unit.rarity}><EnvelopeCollectionCard player={unit.player!} rarity={unit.rarity!} catalogId={unit.order?.catalog_id} snapshot={unit.order?.snapshot} /><div className="client-envelope-foundBody"><span className="client-envelope-rarity">{unit.rarity}</span><h3>{unit.player}</h3><p>{envelopeDelivery(unit)} · {unit.order?.admin_grant_batch ? "Pacote prêmio" : unit.order?.code ?? "Prêmio sorteio live"}</p>{unit.logistics?.shipment?.tracking_code && <p>Rastreio: {unit.logistics.shipment.tracking_code}</p>}</div></article>)}</div> : <p className="client-envelope-empty">{query || collectionFilter !== "all" ? "Nenhuma figurinha encontrada nesta coleção." : "Abra seu primeiro pacotinho para começar sua coleção."}</p>}
       {matches.length < (searchResults ? searchTotal : data.collectionTotal ?? collection.length) &&
         <button className="client-envelope-textButton" disabled={historyBusy} onClick={() => void loadHistory("collection")}>Carregar mais figurinhas</button>}
     </section>}
