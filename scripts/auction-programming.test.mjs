@@ -129,3 +129,10 @@ test('enquete salva, publica manifesto e cancela; texto antigo e inválidos são
  assert.equal((await db.query('select count(*)::int n from auction_programs where id=$1',[badId])).rows[0].n,0);
  }finally{await db.close();}
 });
+test('foto do lote aceita colar imagem com Ctrl+V no mesmo fluxo de upload',async()=>{
+ const form=await readFile('src/components/admin/auction-program-form.tsx','utf8');
+ assert.match(form,/onPaste=\{e=>pastePhoto\(l\.id,e\)\}/);
+ assert.match(form,/clipboardData\.items/);
+ assert.match(form,/void attach\(lotId,file\)/);
+ assert.match(form,/Ctrl/);
+});
