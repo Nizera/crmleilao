@@ -69,10 +69,30 @@ export type ProgramLot = {
  opened_at:string|null;cutoff:string|null;closed_at:string|null;close_reason:string|null;leader_cents:number|null;
  crm_lot_id:string|null;sync_status:string;updated_at:string;
 };
+export type ProgramPauseState = "running"|"pausing"|"paused"|"resuming";
 export type AuctionProgram = {
  id:string;title:string;starts_at:string;modality:ProgramModality;ends_at:string|null;status:string;revision:number;source:string;group_jid:string;
+ pause_state?:ProgramPauseState;
  updated_at:string;error_code:string|null;auction_program_lots:ProgramLot[];
 };
+export type LiveAuctionProgram = Pick<AuctionProgram,"id"|"title"|"status"|"starts_at"|"modality"|"revision"> & {pause_state:ProgramPauseState};
+export const PAUSE_LABELS:Record<ProgramPauseState,string> = {
+ running:"Em andamento",pausing:"Pausando… aguardando o agente",paused:"Pausado",resuming:"Retomando… aguardando o agente",
+};
+export function pauseStateOf(p:{pause_state?:string|null}):ProgramPauseState {
+ return p.pause_state==="pausing"||p.pause_state==="paused"||p.pause_state==="resuming"?p.pause_state:"running";
+}
+// Publicado/ativo: pode pausar/retomar. Rascunho, concluído, cancelado e revisão, não.
+export function canToggleProgramPause(p:{status:string}) {
+ return ["pending","scheduled","running"].includes(p.status);
+}
+// Dashboard: só aparece com o leilão rolando (em andamento) ou pausado/pausando/retomando.
+export function programShowsOnDashboard(p:{status:string;pause_state?:string|null}) {
+ return p.status==="running"||(canToggleProgramPause(p)&&pauseStateOf(p)!=="running");
+}
+export function nextPauseAction(p:{pause_state?:string|null}):"pause"|"resume" {
+ return ["pausing","paused"].includes(pauseStateOf(p))?"resume":"pause";
+}
 export const PROGRAM_LABELS:Record<string,string> = {
  draft:"Rascunho",pending:"Aguardando agente",scheduled:"Agendado",running:"Em andamento",completed:"Concluído",
  cancelled:"Cancelado",cancelling:"Cancelando",review:"Revisão necessária",
