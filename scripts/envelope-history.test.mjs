@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import ts from "typescript";
 const compile=path=>ts.transpileModule(fs.readFileSync(path,"utf8"),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
-function server() {
+function server(pilot=false) {
   const calls=[];
   const db={rpc:async()=>({data:{status:"due"},error:null}),from(table){
     let offset=0,end=0,head=false,ready=false;
@@ -17,7 +17,7 @@ function server() {
       then(resolve) {
         calls.push({table,offset,end,ready});
         const total=table==="envelope_orders"?45:table==="logistics_pending"?1:ready?3:50;
-        const data=table==="envelope_catalog"?[]:head?null:Array.from({length:Math.min(total-offset,end-offset+1)},(_,i)=>({id:String(offset+i),opened_at:ready?null:"2026-12-01"}));
+        const data=table==="envelope_catalog"?[{id:"lendas",pilot_only:false},{id:"natal",pilot_only:true}]:head?null:Array.from({length:Math.min(total-offset,end-offset+1)},(_,i)=>({id:String(offset+i),opened_at:ready?null:"2026-12-01"}));
         return Promise.resolve({data,count:total,error:null}).then(resolve);
       },
     };return q;
@@ -26,7 +26,7 @@ function server() {
   const exports={};vm.runInNewContext(compile("src/lib/envelopes-server.ts"),{exports,require:n=>({
     "@/lib/envelope-collections":collections,
     "@/lib/supabase/admin":{createAdminClient:()=>db},
-    "@/lib/envelope-access-server":{requireEnvelopeAccess:async()=>({sales_enabled:true})},
+    "@/lib/envelope-access-server":{requireEnvelopeAccess:async()=>({sales_enabled:true}),canUseEnvelopeSimulation:async()=>pilot},
     "@/lib/lots":{nextShippingDate:()=>"2026-12-15",shippingDateForReceivedDate:()=>"2026-12-15"},"@/lib/dates":{spToday:()=>""},
   }[n]??{}),Date,AbortSignal});
   return {exports,calls};
@@ -46,5 +46,12 @@ test("mesclar resultado repetido mantém uma única unidade e preserva históric
  const opened=[{id:"a",opened_at:"now"}];
  const once=ex.mergeEnvelopeUnits(current,opened), twice=ex.mergeEnvelopeUnits(once,opened);
  assert.equal(twice.length,2);assert.equal(twice[0].opened_at,"now");assert.equal(twice[1].id,"b");
+});
+
+test("Natal aparece somente para piloto; os demais pacotes seguem disponíveis",async()=>{
+ const ordinary=server(false).exports, pilot=server(true).exports;
+ const regularPanel=await ordinary.loadEnvelopePanel("regular");assert.deepEqual(Array.from(regularPanel.catalog,p=>p.id),["lendas"]);
+ const adminPanel=await pilot.loadEnvelopePanel("authorized");assert.deepEqual(Array.from(adminPanel.catalog,p=>p.id),["lendas","natal"]);
+ await assert.rejects(()=>ordinary.loadEnvelopeCollectionPage("regular",0,"","natal"),/contas autorizadas/);
 });
 

@@ -1,5 +1,5 @@
 import "server-only";
-import { requireEnvelopeAccess } from "@/lib/envelope-access-server";
+import { requireEnvelopeAccess, canUseEnvelopeSimulation } from "@/lib/envelope-access-server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createPixOrder, getOrder, qrFrom, targetChargeStatus, type MpOrder } from "@/lib/mercadopago";
 import { nextShippingDate, shippingDateForReceivedDate } from "@/lib/lots";
@@ -63,12 +63,13 @@ export async function syncEnvelopeOrder(order: EnvelopeOrder, signal?: AbortSign
 export async function loadEnvelopePanel(customerId: string): Promise<EnvelopePanelState> {
   const access = await requireEnvelopeAccess(customerId);
   const db = createAdminClient();
-  const [settings, catalog, openDates] = await Promise.all([
+  const [settings, catalog, openDates, pilot] = await Promise.all([
     db.from("envelope_settings").select("enabled").eq("id", true).single(),
     db.from("envelope_catalog").select("*").eq("active", true).order("price_cents", { ascending: false }),
     db.from("logistics_pending").select("shipping_date").eq("customer_id", customerId)
       .eq("source_kind", "envelope").is("shipment_id", null).is("cancelled_at", null)
       .order("shipping_date", { ascending: true }).limit(500),
+    canUseEnvelopeSimulation(customerId),
   ]);
   if (settings.error || catalog.error || openDates.error) throw new Error("Não foi possível carregar os pacotinhos. Confira a instalação do módulo.");
   // Frete separado por data de envio: um card por data em aberto. Item
@@ -101,7 +102,7 @@ export async function loadEnvelopePanel(customerId: string): Promise<EnvelopePan
       .eq("source_kind","envelope").is("shipment_id",null).is("cancelled_at",null),
   ]);
   if (shipping.error) throw shipping.error;
-  return { enabled: access.sales_enabled, pilot: access.pilot_only, catalog: catalog.data,
+  return { enabled: access.sales_enabled, pilot: access.pilot_only, catalog: catalog.data.filter(pack => !pack.pilot_only || pilot),
     orders:orders.items, ordersTotal:orders.total, units:[...ready,...collection.items],
     collectionTotal:collection.total, hasShipping:ready.some(unit => !unit.order?.admin_grant_batch) || (shipping.count ?? 0) > 0, freight: freight.data, freights, checkoutFreight: freights[freightDays.indexOf(checkoutDay)] };
 }
@@ -124,6 +125,7 @@ export async function loadEnvelopeOrdersPage(customerId: string, offset: number)
 }
 export async function loadEnvelopeCollectionPage(customerId: string, offset: number, search = "", collection: EnvelopeCollection = "all") {
   if (!isEnvelopeCollection(collection)) throw new Error("Coleção inválida.");
+  if (collection === "natal" && !await canUseEnvelopeSimulation(customerId)) throw new Error("Coleção disponível somente para as contas autorizadas.");
   const columns = collection !== "all" && collection !== "live"
     ? unitSelect.replace("order:envelope_orders(", "order:envelope_orders!inner(") : unitSelect;
   let query = createAdminClient().from("envelope_units").select(columns,{count:"exact"})
