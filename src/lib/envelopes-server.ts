@@ -125,7 +125,11 @@ export async function loadEnvelopeOrdersPage(customerId: string, offset: number)
 }
 export async function loadEnvelopeCollectionPage(customerId: string, offset: number, search = "", collection: EnvelopeCollection = "all") {
   if (!isEnvelopeCollection(collection)) throw new Error("Coleção inválida.");
-  if (collection === "natal" && !await canUseEnvelopeSimulation(customerId)) throw new Error("Coleção disponível somente para as contas autorizadas.");
+  if (collection === "natal") {
+    const { data: allowed, error } = await createAdminClient().rpc("envelope_catalog_customer_access", { p_customer: customerId, p_catalog: collection });
+    if (error) throw error;
+    if (!allowed) throw new Error("Coleção disponível somente para as contas autorizadas.");
+  }
   const columns = collection !== "all" && collection !== "live"
     ? unitSelect.replace("order:envelope_orders(", "order:envelope_orders!inner(") : unitSelect;
   let query = createAdminClient().from("envelope_units").select(columns,{count:"exact"})

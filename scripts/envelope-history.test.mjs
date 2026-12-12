@@ -4,9 +4,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import ts from "typescript";
 const compile=path=>ts.transpileModule(fs.readFileSync(path,"utf8"),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
-function server(pilot=false) {
+function server(pilot=false,publicNatal=false) {
   const calls=[];
-  const db={rpc:async()=>({data:{status:"due"},error:null}),from(table){
+  const db={rpc:async(name,args)=>{if(name==="envelope_catalog_customer_access"){calls.push({rpc:name,args});return {data:pilot||publicNatal,error:null}}return {data:{status:"due"},error:null}},from(table){
     let offset=0,end=0,head=false,ready=false;
     const q={
       select(fields,opts){head=!!opts?.head;return q},
@@ -17,7 +17,7 @@ function server(pilot=false) {
       then(resolve) {
         calls.push({table,offset,end,ready});
         const total=table==="envelope_orders"?45:table==="logistics_pending"?1:ready?3:50;
-        const data=table==="envelope_catalog"?[{id:"lendas",pilot_only:false},{id:"natal",pilot_only:true}]:head?null:Array.from({length:Math.min(total-offset,end-offset+1)},(_,i)=>({id:String(offset+i),opened_at:ready?null:"2026-12-01"}));
+        const data=table==="envelope_catalog"?[{id:"lendas",pilot_only:false},{id:"natal",pilot_only:!publicNatal}]:head?null:Array.from({length:Math.min(total-offset,end-offset+1)},(_,i)=>({id:String(offset+i),opened_at:ready?null:"2026-12-01"}));
         return Promise.resolve({data,count:total,error:null}).then(resolve);
       },
     };return q;
@@ -55,3 +55,10 @@ test("Natal aparece somente para piloto; os demais pacotes seguem disponíveis",
  await assert.rejects(()=>ordinary.loadEnvelopeCollectionPage("regular",0,"","natal"),/contas autorizadas/);
 });
 
+
+test("public Natal supports collection filter for a real customer without simulation access",async()=>{
+ const {exports:s,calls}=server(false,true);
+ const panel=await s.loadEnvelopePanel("real-customer");assert.deepEqual(Array.from(panel.catalog,p=>p.id),["lendas","natal"]);
+ const collection=await s.loadEnvelopeCollectionPage("real-customer",0,"","natal");assert.equal(collection.items.length,24);
+ assert.ok(calls.some(c=>c.rpc==="envelope_catalog_customer_access"&&c.args.p_customer==="real-customer"&&c.args.p_catalog==="natal"));
+});

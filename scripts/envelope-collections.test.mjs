@@ -30,7 +30,7 @@ test('o verso acompanha a edição e não aceita URLs externas do snapshot',()=>
 test('filtrar e paginar busca toda a coleção do dono, incluindo prêmios sem pedido',async()=>{
  const rows=Array.from({length:65},(_,i)=>({id:String(i),customer_id:i===64?'other':'owner',order_id:i===63?null:'order-'+i,opened_at:i===62?null:'now',player:'Messi',rarity:'Prata',order:i===63?null:{catalog_id:i%2?'natal':'lendas'}}));
  const calls=[];
- const db={from(){let fields='',filters=[],start=0,end=23;const q={
+ const db={rpc:async(name,args)=>{assert.equal(name,'envelope_catalog_customer_access');assert.equal(args.p_customer,'owner');assert.equal(args.p_catalog,'natal');return {data:true,error:null}},from(){let fields='',filters=[],start=0,end=23;const q={
   select(f){fields=f;return q},eq(k,v){filters.push([k,v]);return q},not(k,op,v){filters.push(['not:'+k,v]);return q},is(k,v){filters.push([k,v]);return q},order(){return q},or(term){calls.push(term);return q},range(a,b){start=a;end=b;return q},
   then(resolve){let result=rows.filter(r=>filters.every(([k,v])=>k==='not:opened_at'?r.opened_at!==null:k==='order.catalog_id'?(fields.includes('!inner(')?r.order?.catalog_id===v:true):r[k]===v));return Promise.resolve({data:result.slice(start,end+1),count:result.length,error:null}).then(resolve)}
  };return q;}};

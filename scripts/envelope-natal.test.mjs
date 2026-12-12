@@ -21,15 +21,22 @@ test('Natal custa R$25, mantém catálogos antigos, oferece 20 jogadores e prese
   const oddsUpdate=fs.readFileSync('supabase/releases/envelope_natal_odds.sql','utf8');
   await db.exec(oddsUpdate);await db.exec(oddsUpdate);
   const updated=(await db.query("select * from envelope_catalog where id='natal'")).rows[0];
-  assert.deepEqual(updated.chances,[60,30,8,2]);
+  assert.deepEqual(updated.chances,[45,35,15,5]);
   assert.deepEqual({...updated,chances:natal.chances},natal);
+  await db.exec("alter table envelope_catalog add column pilot_only boolean not null default false; update envelope_catalog set pilot_only=true where id='natal';");
+  const publicRelease=fs.readFileSync('supabase/releases/envelope_natal_public.sql','utf8');
+  await db.exec(publicRelease);await db.exec(publicRelease);
+  const launched=(await db.query("select * from envelope_catalog where id='natal'")).rows[0];
+  assert.equal(launched.pilot_only,false);assert.equal(launched.active,true);assert.equal(launched.price_cents,2500);
+  assert.deepEqual(launched.chances,[45,35,15,5]);
+
   assert.deepEqual((await db.query("select snapshot from envelope_orders where snapshot->>'id'='natal'")).rows[0].snapshot,{id:'natal',chances:[45,35,15,5],price_cents:2500});
   const demoExports={};vm.runInNewContext(ts.transpileModule(fs.readFileSync('src/lib/envelope-demo.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText,{exports:demoExports});
   assert.deepEqual(Array.from(demoExports.packs.natal.chances),updated.chances);
   assert.equal(natal.players.length,20);assert.equal(new Set(natal.players).size,20);
   const normalize=name=>name.normalize('NFKD').replace(/[\u0300-\u036f]/g,'');
   const expected=before.flatMap(c=>c.players);assert.deepEqual(new Set(natal.players.map(normalize)),new Set(expected.map(normalize)));
-  for(const row of (await db.query("select * from envelope_catalog where id<>'natal' order by id")).rows){delete row.card_back_image;assert.deepEqual(row,before.find(old=>old.id===row.id));}
+  for(const row of (await db.query("select * from envelope_catalog where id<>'natal' order by id")).rows){delete row.card_back_image;delete row.pilot_only;assert.deepEqual(row,before.find(old=>old.id===row.id));}
   assert.deepEqual((await db.query('select snapshot from envelope_orders')).rows[0].snapshot,{id:'lendas',chances:[45,35,14,6],price_cents:5990});
   const imageExports={};vm.runInNewContext(ts.transpileModule(fs.readFileSync('src/lib/envelope-images.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS}}).outputText,{exports:imageExports,process:{env:{NEXT_PUBLIC_SUPABASE_URL:'https://hpfiuyzdyojnqfkdqyql.supabase.co'}}});
   for(const player of natal.players)for(const rarity of ['Lilás','Bronze','Prata','Dourada'])assert.ok(imageExports.envelopeImage(player,rarity),`${player} ${rarity}`);
