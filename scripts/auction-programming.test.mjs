@@ -226,3 +226,51 @@ test('botão pausar/retomar aparece na tela ao vivo e no dashboard só com leil�
  assert.match(dashboard,/AuctionLiveCard/);
  assert.match(dashboard,/loadLiveProgram/);
 });
+test('aprovar apuração da enquete enfileira comando idempotente e ack confirma ou devolve erro',async()=>{
+ const db=new PGlite();try{
+ await db.exec(`create role anon;create role authenticated;create role service_role;
+ create function is_admin() returns boolean language sql as $$select false$$;
+ create table lots(id uuid primary key default gen_random_uuid());`);
+ await db.exec(await readFile(migration,'utf8'));
+ await db.exec(await readFile('supabase/migrations/20261212160000_auction_programming_poll.sql','utf8'));
+ await db.exec(await readFile('supabase/migrations/20261212190000_auction_program_pause.sql','utf8'));
+ await db.exec(await readFile('supabase/migrations/20261213160000_enquete_aprovacao_crm.sql','utf8'));
+ const id='99999999-9999-4999-8999-999999999999';
+ const header={title:'Enquete',startsAt:'2099-12-04T20:00:00Z',modality:'poll',endsAt:'2099-12-05T20:00:00Z',instance:'test',groupJid:'aprovacao@g.us',source:'crm'};
+ const lots=[{id:'88888888-8888-4888-8888-888888888888',title:'Lote 01',startCents:500,incrementCents:500,buyNowCents:2000,optionCents:[500,1000,1500,2000],imagePath:`programming/${id}/photo.jpg`}];
+ const save=async(rev,publish,values=lots)=>(await db.query('select save_auction_program($1,$2,$3::jsonb,$4::jsonb,$5,$6) result',[id,rev,JSON.stringify(header),JSON.stringify(values),publish,'admin'])).rows[0].result;
+ const approve=async()=>(await db.query('select request_poll_approval($1,$2) result',[id,'admin'])).rows[0].result;
+ await save(0,false,lots.map(l=>({...l,imagePath:null})));
+ await db.query('insert into auction_program_images(path,program_id)values($1,$2)',[`programming/${id}/photo.jpg`,id]);
+ await save(1,true);
+ // Estado de exibição pré-aprovação: líder/pendências na tela, programa em revisão.
+ await db.query('select record_auction_program_execution($1,$2,$3::jsonb)',[id,id+'-1',JSON.stringify({status:'review',openedAt:'2099-12-04T20:00:00Z',cutoff:'2099-12-05T20:00:00Z',winner:{cents:1000,participant:'5511999990001@s.whatsapp.net'},pollIssues:0,leaderLabel:'0001',syncState:'synced'})]);
+ let row=(await db.query('select p.status,p.approval_state,l.execution_status,l.leader_cents,l.leader_label,l.poll_issues from auction_programs p join auction_program_lots l on l.program_id=p.id where p.id=$1',[id])).rows[0];
+ assert.deepEqual(row,{status:'review',approval_state:'none',execution_status:'review',leader_cents:1000,leader_label:'0001',poll_issues:0});
+ const first=await approve();assert.equal(first.command,'approve_poll');assert.equal(first.approval_state,'requested');
+ const again=await approve();assert.equal(again.command,null);
+ assert.equal((await db.query("select count(*)::int n from auction_program_commands where kind='approve_poll'")).rows[0].n,1);
+ const command=(await db.query("select id,manifest from auction_program_commands where kind='approve_poll'")).rows[0];
+ assert.deepEqual(command.manifest,{id,modality:'poll',actor:'admin'});
+ // Erro do worker volta para 'none' com motivo; dá para pedir de novo.
+ await db.query('select ack_auction_program($1,$2,$3)',[command.id,'worker','Aguarde o encerramento e resolva todas as pendências.']);
+ row=(await db.query('select approval_state,error_code from auction_programs where id=$1',[id])).rows[0];
+ assert.equal(row.approval_state,'none');assert.match(row.error_code,/pendências/);
+ const retry=await approve();assert.equal(retry.command,'approve_poll');
+ const command2=(await db.query("select id from auction_program_commands where kind='approve_poll' and status='pending'")).rows[0].id;
+ await db.query('select ack_auction_program($1,$2)',[command2,'worker']);
+ row=(await db.query('select approval_state,error_code from auction_programs where id=$1',[id])).rows[0];
+ assert.deepEqual(row,{approval_state:'approved',error_code:null});
+ assert.equal((await approve()).command,null);
+ }finally{await db.close();}
+});
+test('formulário da enquete tem imediato configurável na última opção',async()=>{
+ const form=await readFile('src/components/admin/auction-program-form.tsx','utf8');
+ assert.match(form,/Imediato na última opção/);
+ assert.match(form,/buyNowCents:e\.target\.checked\?\(l\.optionCents\?\.\at\(-1\)\?\?null\):null/);
+ const live=await readFile('src/components/admin/auction-program-live.tsx','utf8');
+ assert.match(live,/AuctionPollApproval/);
+ const approval=await readFile('src/components/admin/auction-poll-approval.tsx','utf8');
+ assert.match(approval,/Aprovar apuração/);
+ assert.match(approval,/approveAuctionPoll/);
+});

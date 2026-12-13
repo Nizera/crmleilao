@@ -22,7 +22,7 @@ export async function saveProgram(input:ProgramInput,actor:string,source:"crm"|"
 export async function loadPrograms(id?:string,live=false) {
  const db=createAdminClient();
  const lotFields=!id?"id,position,title,leader_cents,execution_status,sync_status,updated_at":live?
-  "id,position,title,image_path,final_image_path,start_cents,increment_cents,buy_now_cents,option_cents,execution_status,opened_at,cutoff,closed_at,close_reason,leader_cents,crm_lot_id,sync_status,updated_at":"*";
+  "id,position,title,image_path,final_image_path,start_cents,increment_cents,buy_now_cents,option_cents,execution_status,opened_at,cutoff,closed_at,close_reason,leader_cents,crm_lot_id,sync_status,updated_at,poll_issues,leader_label":"*";
  let query=db.from("auction_programs").select(`*,auction_program_lots(${lotFields})`).order("created_at",{ascending:false}).limit(20);
  if(id)query=query.eq("id",id);
  const [programs,heartbeat]=await Promise.all([query,db.from("auction_agent_heartbeat").select("last_seen,paused").eq("instance",programScope().instance).maybeSingle()]);

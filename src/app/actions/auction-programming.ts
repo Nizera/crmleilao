@@ -28,3 +28,12 @@ export async function cancelAuctionProgram(id:string,revision:number) {
   if(error)throw new Error(error.message);revalidatePath("/admin/programacao");return {ok:true as const};
  }catch(e){rethrowIfRedirect(e);return {ok:false as const,error:e instanceof Error?e.message:"Não foi possível cancelar."};}
 }
+export async function approveAuctionPoll(id:string) {
+ try{const {profile}=await requireAdmin();if(profile.role==="viewer")return {ok:false as const,error:"Seu acesso é somente leitura."};
+  const check=programSchema.shape.id.safeParse(id);if(!check.success)return {ok:false as const,error:"Pedido inválido."};
+  const {data,error}=await createAdminClient().rpc("request_poll_approval",{p_id:id,p_actor:profile.id});
+  if(error)throw new Error(error.message);
+  revalidatePath("/admin/programacao");revalidatePath(`/admin/programacao/${id}`);revalidatePath("/admin/dashboard");
+  return {ok:true as const,data:data as {id:string;status:string;approval_state:string;revision:number;command:string|null}};
+ }catch(e){rethrowIfRedirect(e);return {ok:false as const,error:e instanceof Error?e.message:"Não foi possível aprovar a apuração."};}
+}

@@ -67,12 +67,12 @@ export type ProgramLot = {
  id:string;position:number;title:string;description:string;image_path:string|null;final_image_path?:string|null;display_image_path?:string|null;
  start_cents:number;increment_cents:number;buy_now_cents:number|null;option_cents:number[]|null;execution_status:string;
  opened_at:string|null;cutoff:string|null;closed_at:string|null;close_reason:string|null;leader_cents:number|null;
- crm_lot_id:string|null;sync_status:string;updated_at:string;
+ crm_lot_id:string|null;sync_status:string;updated_at:string;poll_issues?:number;leader_label?:string|null;
 };
 export type ProgramPauseState = "running"|"pausing"|"paused"|"resuming";
 export type AuctionProgram = {
  id:string;title:string;starts_at:string;modality:ProgramModality;ends_at:string|null;status:string;revision:number;source:string;group_jid:string;
- pause_state?:ProgramPauseState;
+ pause_state?:ProgramPauseState;approval_state?:PollApprovalState;
  updated_at:string;error_code:string|null;auction_program_lots:ProgramLot[];
 };
 export type LiveAuctionProgram = Pick<AuctionProgram,"id"|"title"|"status"|"starts_at"|"modality"|"revision"> & {pause_state:ProgramPauseState};
@@ -93,19 +93,34 @@ export function programShowsOnDashboard(p:{status:string;pause_state?:string|nul
 export function nextPauseAction(p:{pause_state?:string|null}):"pause"|"resume" {
  return ["pausing","paused"].includes(pauseStateOf(p))?"resume":"pause";
 }
+export type PollApprovalState = "none"|"requested"|"approved";
+export function approvalStateOf(p:{approval_state?:string|null}):PollApprovalState {
+ return p.approval_state==="requested"||p.approval_state==="approved"?p.approval_state:"none";
+}
+// Botão de aprovar apuração: só enquete publicada/ativa ou em apuração,
+// ainda não aprovada. A prontidão (todos em revisão, sem pendência) é
+// conferida à parte para habilitar/desabilitar o clique.
+export function canRequestPollApproval(p:{modality:string;status:string;approval_state?:string|null}) {
+ return p.modality==="poll"&&["pending","scheduled","running","review"].includes(p.status)&&approvalStateOf(p)!=="approved";
+}
+export function pollTallyReady(lots:{execution_status:string;poll_issues?:number}[]) {
+ return lots.length>0&&lots.every(l=>["review","closed","cancelled"].includes(l.execution_status))
+  &&lots.some(l=>l.execution_status==="review")
+  &&lots.every(l=>(l.poll_issues??0)===0);
+}
 export const PROGRAM_LABELS:Record<string,string> = {
  draft:"Rascunho",pending:"Aguardando agente",scheduled:"Agendado",running:"Em andamento",completed:"Concluído",
  cancelled:"Cancelado",cancelling:"Cancelando",review:"Revisão necessária",
 };
 export const EXECUTION_LABELS:Record<string,string> = {
- scheduled:"Na fila",opening:"Publicando",open:"Em disputa",closing:"Encerrando",closed:"Encerrado",cancelled:"Cancelado",interrupted:"Interrompido",
+ scheduled:"Na fila",opening:"Publicando",open:"Em disputa",closing:"Encerrando",review:"Apuração pronta",closed:"Encerrado",cancelled:"Cancelado",interrupted:"Interrompido",
 };
 export function programStats(programs:AuctionProgram[]) {
  const lots=programs.flatMap(p=>p.auction_program_lots);
  return {total:lots.length,open:lots.filter(l=>["open","opening","closing"].includes(l.execution_status)).length,
    sold:lots.filter(l=>l.execution_status==="closed"&&l.leader_cents!==null).length,
    amount:lots.filter(l=>l.execution_status==="closed").reduce((s,l)=>s+(l.leader_cents??0),0),
-   pending:lots.filter(l=>l.sync_status==="review"||(l.execution_status==="closed"&&l.sync_status==="pending")).length};
+   pending:lots.filter(l=>l.sync_status==="review"||l.execution_status==="review"||(l.execution_status==="closed"&&l.sync_status==="pending")).length};
 }
 export function programImagesReady(lots:{execution_status:string;sync_status:string;leader_cents:number|null;crm_lot_id:string|null}[]){
  return lots.every(l=>["closed","cancelled"].includes(l.execution_status)&&["registered","synced"].includes(l.sync_status)&&(l.leader_cents===null||Boolean(l.crm_lot_id)));
