@@ -10,14 +10,15 @@ import {
 } from "@/lib/reports-server";
 import { rethrowIfRedirect, type ActionResult } from "@/lib/result";
 import { isIsoDay } from "@/lib/dates";
+import { canUseReportFunctions, REPORT_FUNCTIONS_DENIED } from "@/lib/report-access";
 
 const failure = (error: string): ActionResult<never> => ({ ok: false, error });
 
 
 export async function moveReportItemsToBoxesAction(input: unknown): Promise<ActionResult<{ moved: number }>> {
   try {
-    const { profile } = await requireAdmin();
-    if (profile.role === "viewer") return failure("Seu perfil é somente leitura.");
+    const { user } = await requireAdmin();
+    if (!canUseReportFunctions(user.email)) return failure(REPORT_FUNCTIONS_DENIED);
     const ids = z.array(z.uuid("Selecione itens válidos para movimentar.")).max(100, "Selecione no máximo 100 itens.").refine(values => values.length === new Set(values).size, "A seleção contém itens duplicados.");
     const parsed = z.object({ lotIds: ids, issueIds: ids }).refine(value => {
       const all = [...value.lotIds, ...value.issueIds];
@@ -41,8 +42,8 @@ export async function moveReportItemsToBoxesAction(input: unknown): Promise<Acti
  */
 export async function changeReportItemsShippingAction(input: unknown): Promise<ActionResult<{ changed: number; linked: number; direction: string }>> {
   try {
-    const { profile } = await requireAdmin();
-    if (profile.role === "viewer") return failure("Seu perfil é somente leitura.");
+    const { user } = await requireAdmin();
+    if (!canUseReportFunctions(user.email)) return failure(REPORT_FUNCTIONS_DENIED);
     const ids = z.array(z.uuid("Selecione itens válidos para alterar o envio.")).max(100, "Selecione no máximo 100 itens.").refine(values => values.length === new Set(values).size, "A seleção contém itens duplicados.");
     const parsed = z.object({
       lotIds: ids,
@@ -96,8 +97,8 @@ export async function moveLotsToCustomerBoxesAction(
   rawIds: unknown,
 ): Promise<ActionResult<{ moved: number }>> {
   try {
-    const { profile } = await requireAdmin();
-    if (profile.role === "viewer") return failure("Seu perfil é somente leitura.");
+    const { user } = await requireAdmin();
+    if (!canUseReportFunctions(user.email)) return failure(REPORT_FUNCTIONS_DENIED);
     if (!Array.isArray(rawIds) || rawIds.length < 1 || rawIds.length > 100 ||
       rawIds.some((id) => typeof id !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id))) {
       return failure("Selecione de 1 a 100 lotes válidos.");
@@ -117,4 +118,23 @@ export async function moveLotsToCustomerBoxesAction(
     rethrowIfRedirect(error);
     return failure("Não foi possível movimentar os lotes.");
   }
+}
+
+/** Estorna a movimentação dos itens selecionados (lote), voltando para "a separar". */
+export async function unmoveReportItemsAction(input: unknown): Promise<ActionResult<{ unmoved: number }>> {
+  try {
+    const { user } = await requireAdmin();
+    if (!canUseReportFunctions(user.email)) return failure(REPORT_FUNCTIONS_DENIED);
+    const ids = z.array(z.uuid("Selecione itens válidos para estornar.")).max(100, "Selecione no máximo 100 itens.").refine(values => values.length === new Set(values).size, "A seleção contém itens duplicados.");
+    const parsed = z.object({ lotIds: ids, issueIds: ids }).refine(value => {
+      const all = [...value.lotIds, ...value.issueIds];
+      return all.length >= 1 && all.length <= 100 && all.length === new Set(all).size;
+    }, "Selecione de 1 a 100 itens diferentes para estornar.").safeParse(input);
+    if (!parsed.success) return failure("Selecione de 1 a 100 itens diferentes para estornar.");
+    const { data, error } = await (await createClient()).rpc("unmove_report_items", { p_lot_ids: parsed.data.lotIds, p_issue_ids: parsed.data.issueIds });
+    if (error?.code === "PGRST202") return failure("O estorno de movimentação precisa da atualização do banco. Nenhum item foi alterado.");
+    if (error) return failure(error.code === "P0001" || error.code === "42501" ? error.message : "Não foi possível estornar a movimentação. Nenhum item foi alterado.");
+    for (const path of ["/admin/relatorios", "/admin/estoque", "/admin/lotes", "/admin/pendencias", "/admin/rifa/premios", "/admin/envios", "/painel"]) revalidatePath(path, "layout");
+    return { ok: true, data: { unmoved: Number(data.unmoved) } };
+  } catch (error) { rethrowIfRedirect(error); return failure("Não foi possível estornar a movimentação."); }
 }
