@@ -17,9 +17,9 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 
-type Props = { rows: LogisticsPending[]; total: number; page: number; q: string; status: string; canWrite: boolean; migrationMissing: boolean; defaultDate: string };
+type Props = { rows: LogisticsPending[]; total: number; page: number; q: string; status: string; canWrite: boolean; canOperate: boolean; migrationMissing: boolean; defaultDate: string };
 
-export function LogisticsPendingView({ rows, total, page, q, status, canWrite, migrationMissing, defaultDate }: Props) {
+export function LogisticsPendingView({ rows, total, page, q, status, canWrite, canOperate, migrationMissing, defaultDate }: Props) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [open, setOpen] = useState(false);
@@ -92,20 +92,20 @@ export function LogisticsPendingView({ rows, total, page, q, status, canWrite, m
         <p className="text-xs text-muted-foreground">{row.code} · Cadastro: {formatDateBR(spDayOf(row.created_at))} às {spTimeOf(row.created_at)}<br />Envio previsto: {formatDateBR(row.shipping_date)} · Sem cobrança</p>
         {row.shipment_id && <p className="text-sm">Envio {row.shipment_code}{row.tracking_code ? ` · Rastreio: ${row.tracking_code}` : " · Aguardando rastreio"}</p>}
         {canWrite && !row.shipment_id && row.state !== "cancelled" && <div className="space-y-3 border-t pt-3">
-          <div className="flex flex-wrap gap-2">
+          {canOperate && <div className="flex flex-wrap gap-2">
             <Button variant="outline" size="sm" disabled={pending} onClick={() => handle(row.id, row.moved_at ? "reopen" : "box")}>{row.moved_at ? "Voltar para separação" : "Colocar na caixa"}</Button>
             <Button variant="ghost" size="sm" disabled={pending} onClick={() => { if (window.confirm("Cancelar esta pendência? Ela deixará a fila de separação, mantendo o histórico.")) handle(row.id, "cancel"); }}>Cancelar pendência</Button>
-          </div>
+          </div>}
           {row.envelope_grant_order_id
             ? <p className="text-sm text-muted-foreground">Pacote prêmio já liberado em “Para abrir” na coleção do cliente (sem cobrança).</p>
             : <form className="flex flex-wrap items-end gap-2" onSubmit={event => { event.preventDefault(); const form = new FormData(event.currentTarget); form.set("customer_id", row.customer_id); form.set("quantity", String(row.quantity)); form.set("shipping_date", row.shipping_date); form.set("reason", row.reason); form.set("logistics_id", row.id); startTransition(async () => { const result = await grantEnvelopePacksAction(form); if (!result.ok) return void toast.error(result.error); toast.success("Pacote prêmio liberado na coleção do cliente, sem cobrança nem frete."); router.refresh(); }); }}>
                 <label className="text-xs">Pacote prêmio para abrir<select className="mt-1 block h-9 rounded-md border bg-background px-2 text-sm" name="catalog_id" defaultValue="lendas"><option value="lendas">Lendas</option><option value="estrelas">Estrelas</option><option value="desafiante">Desafiante</option></select></label>
                 <Button type="submit" variant="outline" size="sm" disabled={pending || row.quantity > 10}>Liberar na coleção</Button>
               </form>}
-          <form className="flex flex-wrap items-end gap-2" onSubmit={event => { event.preventDefault(); handle(row.id, "reschedule", String(new FormData(event.currentTarget).get("day"))); }}>
+          {canOperate && <form className="flex flex-wrap items-end gap-2" onSubmit={event => { event.preventDefault(); handle(row.id, "reschedule", String(new FormData(event.currentTarget).get("day"))); }}>
             <label className="text-xs">Reagendar envio<Input className="mt-1 w-40" type="date" name="day" defaultValue={row.shipping_date} required disabled={pending} /></label>
             <Button type="submit" variant="outline" size="sm" disabled={pending}>Reagendar</Button>
-          </form>
+          </form>}
         </div>}
       </article>)}
     </div>

@@ -5,12 +5,13 @@ import { LogisticsPendingView } from "@/components/admin/logistics-pending-view"
 import { getAppSettings } from "@/lib/dal";
 import { nextShippingDate } from "@/lib/lots";
 import { spToday } from "@/lib/dates";
+import { canUseReportFunctions } from "@/lib/report-access";
 
 export const metadata = { title: "Pendências logísticas" };
 const first = (value: string | string[] | undefined) => Array.isArray(value) ? value[0] ?? "" : value ?? "";
 
 export default async function LogisticsPendingPage({ searchParams }: PageProps<"/admin/pendencias">) {
-  const { profile } = await requireAdmin();
+  const { user, profile } = await requireAdmin();
   const params = await searchParams;
   const q = first(params.q).trim().slice(0, 80);
   const raw = first(params.status) || "active";
@@ -29,5 +30,5 @@ export default async function LogisticsPendingPage({ searchParams }: PageProps<"
   const missingMigration = error?.code === "42P01" || error?.code === "PGRST205";
   if (error && !missingMigration) throw new Error("Não foi possível carregar as pendências logísticas.");
   return <LogisticsPendingView key={`${q}/${status}/${page}`} rows={(data ?? []) as LogisticsPending[]} total={count ?? 0} page={page} q={q} status={status}
-    canWrite={profile.role !== "viewer" && !error} migrationMissing={Boolean(missingMigration)} defaultDate={nextShippingDate(spToday(), settings.shipping_weekday)} />;
+    canWrite={profile.role !== "viewer" && !error} canOperate={canUseReportFunctions(user.email) && !error} migrationMissing={Boolean(missingMigration)} defaultDate={nextShippingDate(spToday(), settings.shipping_weekday)} />;
 }

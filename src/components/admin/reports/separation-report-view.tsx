@@ -8,7 +8,7 @@ import { CalendarClock, Eye, LoaderCircle, PackageCheck } from "lucide-react";
 import { getLotDetailAction } from "@/app/actions/lots";
 import { ImageLightbox } from "@/components/client/image-lightbox";
 
-import { changeReportItemsShippingAction, getSeparationReportAction, moveReportItemsToBoxesAction } from "@/app/actions/reports";
+import { changeReportItemsShippingAction, getSeparationReportAction, moveReportItemsToBoxesAction, unmoveReportItemsAction } from "@/app/actions/reports";
 import { handleStoreOrderAction } from "@/app/actions/store";
 import { PrintButton } from "@/components/admin/reports/print-button";
 import { Button } from "@/components/ui/button";
@@ -175,6 +175,8 @@ export function SeparationReportView({ initialDate, initialReport, readOnly = fa
   const lotsCount = customers.reduce((sum, c) => sum + c.lots.length, 0);
   const moveIds = new Set(customers.flatMap(customer => [...customer.lots.filter(lot => lot.status === "paid" && !lot.movedAt && !lot.dispatched).map(lot => lot.id), ...(customer.logisticsPending ?? []).filter(issue => !issue.moved_at && !issue.dispatched && !issue.moveBlockedReason).map(issue => `issue:${issue.id}`)]));
   const selectedMoveIds = selectedIds.filter((id) => moveIds.has(id));
+  const unmoveIds = new Set(customers.flatMap(customer => [...customer.lots.filter(lot => lot.status === "paid" && lot.movedAt && !lot.dispatched).map(lot => lot.id), ...(customer.logisticsPending ?? []).filter(issue => issue.moved_at && !issue.dispatched).map(issue => `issue:${issue.id}`)]));
+  const selectedUnmoveIds = selectedIds.filter((id) => unmoveIds.has(id));
   const selectedBlockedMoveItems = customers.flatMap(customer => (customer.logisticsPending ?? [])
     .filter(issue => selectedIds.includes(`issue:${issue.id}`) && !issue.moved_at && !issue.dispatched && issue.moveBlockedReason)
     .map(issue => ({ ...issue, customer: customer.name ?? "Sem nome" })));
@@ -282,6 +284,22 @@ export function SeparationReportView({ initialDate, initialReport, readOnly = fa
       } finally {
         moveConfirming.current = false;
       }
+    });
+  };
+
+  const unmoveSelected = () => {
+    const ids = selectedUnmoveIds;
+    if (!ids.length || ids.length > 100 || isPending) return;
+    if (!window.confirm(`Estornar a movimentação de ${ids.length} item(ns)? Eles voltam para "a separar".`)) return;
+    startTransition(async () => {
+      try {
+        const result = await unmoveReportItemsAction({ lotIds: ids.filter(id => !id.startsWith("issue:")), issueIds: ids.filter(id => id.startsWith("issue:")).map(id => id.slice(6)) });
+        if (!result.ok) { toast.error(result.error); return; }
+        toast.success(`${result.data.unmoved} item(ns) voltaram para "a separar".`);
+        setSelectedIds([]);
+        const refreshed = await getSeparationReportAction(date);
+        if (refreshed.ok) setReport(refreshed.data); else toast.error(refreshed.error);
+      } catch { toast.error("Não foi possível estornar a movimentação. Atualize o relatório antes de repetir."); }
     });
   };
 
@@ -416,7 +434,7 @@ export function SeparationReportView({ initialDate, initialReport, readOnly = fa
         {!readOnly && moveIds.size > 0 && <Button type="button" variant="outline" disabled={isPending} className="mb-1" onClick={() => { setSelectedIds([...moveIds].slice(0,100)); if (moveIds.size > 100) toast.info("Selecionados os primeiros 100 itens movimentáveis. Movimente este grupo antes dos demais."); }}>Selecionar itens movimentáveis</Button>}
         {selectedIds.length > 0 && <Button type="button" variant="ghost" disabled={isPending} className="mb-1" onClick={() => setSelectedIds([])}>Limpar seleção</Button>}
         {Math.max(selectedMoveIds.length, selectedPostponableIds.length) > 100 && <p role="alert" className="text-xs text-destructive">Selecione no máximo 100 itens por operação.</p>}
-        {!readOnly && (selectedMoveIds.length > 0 || selectedPostponableIds.length > 0) && (
+        {!readOnly && (selectedMoveIds.length > 0 || selectedPostponableIds.length > 0 || selectedUnmoveIds.length > 0) && (
           <div className="flex w-full flex-col gap-3 rounded-md border bg-muted/30 p-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex flex-col items-start gap-1">
               {selectedPostponableIds.length > 0 && (
@@ -433,6 +451,12 @@ export function SeparationReportView({ initialDate, initialReport, readOnly = fa
                 </Button>
               )}
               <span className="text-xs text-muted-foreground">Mantém no envio atual; pede confirmação.</span>
+              {selectedUnmoveIds.length > 0 && (
+                <Button type="button" variant="outline" onClick={unmoveSelected} disabled={isPending || selectedUnmoveIds.length > 100}>
+                  Estornar movimentação ({selectedUnmoveIds.length})
+                </Button>
+              )}
+              {selectedUnmoveIds.length > 0 && <span className="text-xs text-muted-foreground">Volta os movimentados para “a separar”, em lote.</span>}
               {selectedBlockedMoveItems.length > 0 && (
                 <div role="alert" className="max-w-xl rounded-md border border-amber-500/50 bg-amber-500/10 p-2 text-left text-xs text-amber-950 dark:text-amber-100">
                   <p className="font-semibold">Não entra na movimentação:</p>

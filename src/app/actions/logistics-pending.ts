@@ -6,6 +6,7 @@ import { requireAdmin } from "@/lib/dal";
 import { isIsoDay } from "@/lib/dates";
 import { createClient } from "@/lib/supabase/server";
 import { rethrowIfRedirect, type ActionResult } from "@/lib/result";
+import { canUseReportFunctions, REPORT_FUNCTIONS_DENIED } from "@/lib/report-access";
 
 const schema = z.object({
   customer_id: z.uuid(),
@@ -42,8 +43,8 @@ export async function createLogisticsPendingAction(form: FormData): Promise<Acti
 
 export async function handleLogisticsPendingAction(id: string, action: string, day?: string): Promise<ActionResult<null>> {
   try {
-    const { profile } = await requireAdmin();
-    if (profile.role === "viewer") return { ok: false, error: "Seu perfil é somente leitura." };
+    const { user } = await requireAdmin();
+    if (!canUseReportFunctions(user.email)) return { ok: false, error: REPORT_FUNCTIONS_DENIED };
     if (!z.uuid().safeParse(id).success || !["box", "reopen", "cancel", "reschedule"].includes(action) || (action === "reschedule" && !isIsoDay(day))) {
       return { ok: false, error: "Dados da ação inválidos." };
     }
