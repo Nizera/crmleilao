@@ -31,3 +31,10 @@ test("ações de escrita do relatório exigem a trava; leitura segue livre", asy
   const page = await readFile(new URL("../src/app/(admin)/admin/relatorios/page.tsx", import.meta.url), "utf8");
   assert.match(page, /readOnly=\{!canUseReportFunctions\(user\.email\)\}/);
 });
+
+test("estornar movimentação aparece no item logístico movimentado, não só no lote", async () => {
+  const view = await readFile(new URL("../src/components/admin/reports/separation-report-view.tsx", import.meta.url), "utf8");
+  assert.match(view, /issue\.moved_at && !issue\.dispatched && <Button[^>]*onClick=\{\(\) => unmoveItems\(\[`issue:\$\{issue\.id\}`\]\)\}>Estornar movimentação<\/Button>/);
+  assert.match(view, /lot\.movedAt && !lot\.dispatched/);
+  assert.match(view, /selectedUnmoveIds/);
+});

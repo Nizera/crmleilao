@@ -287,10 +287,9 @@ export function SeparationReportView({ initialDate, initialReport, readOnly = fa
     });
   };
 
-  const unmoveSelected = () => {
-    const ids = selectedUnmoveIds;
+  const unmoveItems = (ids: string[]) => {
     if (!ids.length || ids.length > 100 || isPending) return;
-    if (!window.confirm(`Estornar a movimentação de ${ids.length} item(ns)? Eles voltam para "a separar".`)) return;
+    if (!window.confirm(`Estornar a movimentação de ${ids.length} item(ns)? Eles voltam para "a separar" e são desvinculados de etiqueta emitida ainda não postada (a etiqueta não é cancelada). Item já postado bloqueia.`)) return;
     startTransition(async () => {
       try {
         const result = await unmoveReportItemsAction({ lotIds: ids.filter(id => !id.startsWith("issue:")), issueIds: ids.filter(id => id.startsWith("issue:")).map(id => id.slice(6)) });
@@ -302,6 +301,8 @@ export function SeparationReportView({ initialDate, initialReport, readOnly = fa
       } catch { toast.error("Não foi possível estornar a movimentação. Atualize o relatório antes de repetir."); }
     });
   };
+
+  const unmoveSelected = () => unmoveItems(selectedUnmoveIds);
 
   const submitPostpone = (event: FormEvent) => {
     event.preventDefault();
@@ -553,6 +554,7 @@ export function SeparationReportView({ initialDate, initialReport, readOnly = fa
                   <p className="mt-1 break-words text-sm">{issue.quantity} × {issue.title}</p>
                   <p className="mt-1 whitespace-pre-wrap break-words text-xs">Motivo: {issue.reason}</p>
                   <p className="mt-1 text-xs">{movementLabel(issue.moved_at, issue.dispatched)}{issue.shipmentCode ? ` · Envio ${issue.shipmentCode}` : ""}</p>
+                  {!readOnly && issue.moved_at && !issue.dispatched && <Button variant="outline" size="sm" className="mt-2 print:hidden" disabled={isPending} onClick={() => unmoveItems([`issue:${issue.id}`])}>Estornar movimentação</Button>}
                   {!readOnly && !issue.moved_at && !issue.dispatched && (issue.moveBlockedReason
                     ? <p role="alert" className="mt-2 rounded-md border border-amber-500/50 bg-amber-500/10 p-2 text-xs text-amber-950 print:hidden dark:text-amber-100">{issue.moveBlockedReason} O item continua selecionável para Alterar envio.</p>
                     : <Button variant="outline" size="sm" className="mt-2 print:hidden" disabled={isPending} onClick={() => openMoveConfirmation({ ids: [`issue:${issue.id}`], description: "1 item será movimentado para a caixa/separação." })}>Colocar na caixa do cliente</Button>)}
@@ -588,6 +590,7 @@ export function SeparationReportView({ initialDate, initialReport, readOnly = fa
                     </div>
                     {date === ALL && <p className="px-3 py-1 text-xs text-muted-foreground">{shippingLabel(lot.shippingDate)}</p>}
                     <p className="px-3 py-1 text-xs font-medium">{movementLabel(lot.movedAt, lot.dispatched)}{lot.shipmentCode ? ` · Envio ${lot.shipmentCode}` : ""}</p>
+                    {!readOnly && lot.status === "paid" && lot.movedAt && !lot.dispatched && <div className="px-3 pb-2 print:hidden"><Button variant="outline" size="sm" disabled={isPending} onClick={() => unmoveItems([lot.id])}>Estornar movimentação</Button></div>}
                     {lot.createdAt && <p className="border-t px-3 py-1.5 text-[11px] leading-relaxed text-muted-foreground print:text-black">{lotRegistrationLabel(lot.createdAt)}</p>}
                     {(lot.movedItems.length > 0 || lot.description?.trim() || lot.notes?.trim()) && (
                       <div className="grid gap-1 px-3 py-2 text-xs print:text-black">
