@@ -16,7 +16,7 @@ export const agentLotSchema = z.object({
   title: z.string().min(1).max(160),
   description: z.string().max(4000).optional(),
   number: z.number().int().positive().optional(),
-  status: z.enum(["scheduled", "opening", "open", "closing", "closed", "interrupted", "cancelled"]),
+  status: z.enum(["scheduled", "opening", "open", "closing", "review", "closed", "interrupted", "cancelled"]),
   startsAt: z.iso.datetime({ offset: true }),
   openedAt: z.iso.datetime({ offset: true }).optional(),
   cutoff: z.iso.datetime({ offset: true }).optional(),
@@ -33,6 +33,8 @@ export const agentLotSchema = z.object({
     offeredCents:z.number().int().positive().max(999999999).optional(),
   }).strict().nullable(),
   imageBase64: z.string().max(4_000_000).optional(),
+  pollIssues: z.number().int().nonnegative().max(1000).optional(),
+  leaderLabel: z.string().max(40).nullable().optional(),
 }).strict().superRefine((lot, context) => {
   if(Boolean(lot.programId)!==Boolean(lot.programLotId))context.addIssue({code:"custom",message:"Vínculo incompleto da programação."});
   if (lot.status === "closed" && !lot.openedAt) {
