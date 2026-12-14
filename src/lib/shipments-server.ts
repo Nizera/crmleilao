@@ -514,7 +514,7 @@ export async function listShipmentQueue(params: {
       storeOrderCount:storeCountByCustomer.get(customerId)??0,
       raffleAwardCount:raffleCountByCustomer.get(customerId)??0,
       envelopeItemCount:envelopeCountByCustomer.get(customerId)??0,
-      companyFreight:(!envelopeCountByCustomer.has(customerId)||raffleCountByCustomer.has(customerId))&&!storeCountByCustomer.has(customerId)&&(entry.lots.length>0||raffleCountByCustomer.has(customerId)||envelopeCountByCustomer.has(customerId))&&entry.lots.every(l=>l.arremate_value===0&&!Number(l.voucher_amount)),
+      companyFreight:(freightStates.get(customerId)??'none')==='none'&&(!envelopeCountByCustomer.has(customerId)||raffleCountByCustomer.has(customerId))&&!storeCountByCustomer.has(customerId)&&(entry.lots.length>0||raffleCountByCustomer.has(customerId)||envelopeCountByCustomer.has(customerId))&&entry.lots.every(l=>l.arremate_value===0&&!Number(l.voucher_amount)),
     });
   }
 
