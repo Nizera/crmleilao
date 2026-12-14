@@ -1,10 +1,10 @@
 import "server-only";
 import { requireEnvelopeAccess, canUseEnvelopeSimulation } from "@/lib/envelope-access-server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { createPixOrder, getOrder, qrFrom, targetChargeStatus, type MpOrder } from "@/lib/mercadopago";
+import { cancelPixOrder, createPixOrder, getOrder, qrFrom, targetChargeStatus, type MpOrder } from "@/lib/mercadopago";
 import { nextShippingDate, shippingDateForReceivedDate } from "@/lib/lots";
 import { spToday } from "@/lib/dates";
-import type { EnvelopeOrder, EnvelopePanelState, EnvelopeUnit } from "@/lib/envelopes";
+import { envelopeReservationDeadline, envelopeReservationExpired, type EnvelopeOrder, type EnvelopePanelState, type EnvelopeUnit } from "@/lib/envelopes";
 import { isEnvelopeCollection, type EnvelopeCollection } from "@/lib/envelope-collections";
 
 export async function getEnvelopeOrder(id: string, customerId?: string): Promise<EnvelopeOrder> {
@@ -14,8 +14,21 @@ export async function getEnvelopeOrder(id: string, customerId?: string): Promise
   if (error || !data) throw new Error("Pedido de pacotinhos não encontrado.");
   return data as EnvelopeOrder;
 }
+async function expireEnvelopeOrderWithoutPix(order: EnvelopeOrder): Promise<EnvelopeOrder> {
+  const db = createAdminClient();
+  // Sem Pix no provedor nao ha o que cancelar; expira localmente somente se
+  // ninguem esta gerando o QR agora (claim recente), liberando o frete
+  // reservado pelos triggers de obrigacao/reconciliacao.
+  const staleClaim = new Date(Date.now() - 30_000).toISOString();
+  const { error } = await db.from("envelope_orders").update({ status: "expired" })
+    .eq("id", order.id).is("mp_order_id", null).in("status", ["creating", "pending"])
+    .or(`pix_claimed_at.is.null,pix_claimed_at.lt.${staleClaim}`);
+  if (error) throw error;
+  return getEnvelopeOrder(order.id, order.customer_id);
+}
 export async function ensureEnvelopePix(order: EnvelopeOrder, signal = AbortSignal.timeout(20000)): Promise<EnvelopeOrder> {
   if (!["creating", "pending"].includes(order.status) || order.mp_order_id) return order;
+  if (envelopeReservationExpired(order)) return expireEnvelopeOrderWithoutPix(order);
   const db = createAdminClient();
   const { data: customer, error } = await db.from("customers").select("name,email,cpf_cnpj").eq("id", order.customer_id).single();
   if (error || !customer?.email?.trim()) throw new Error("Preencha seu e-mail em Meus dados para gerar o Pix.");
@@ -24,13 +37,15 @@ export async function ensureEnvelopePix(order: EnvelopeOrder, signal = AbortSign
   if (!claim) return getEnvelopeOrder(order.id, order.customer_id);
   const [firstName, ...rest] = (customer.name || "Cliente").trim().split(/\s+/);
   const document = (customer.cpf_cnpj ?? "").replace(/\D/g, "");
+  // O provedor exige validade minima de 30 minutos no QR; o prazo que vale
+  // para o cliente e o local, de 10 minutos (reservation_expires_at).
   const payment = await createPixOrder({ amount: order.amount_cents / 100,
     description: `${order.kind === "freight" ? "Frete dos pacotinhos" : "Pacotinhos dos Caras"} · ${order.code}`,
     externalReference: order.external_reference, payerEmail: customer.email.trim(), payerFirstName: firstName, payerLastName: rest.join(" ") || undefined,
     identification: [11, 14].includes(document.length) ? { type: document.length === 11 ? "CPF" : "CNPJ", number: document } : undefined,
-  }, { waitForQr: false, signal });
+  }, { waitForQr: false, signal, expirationMinutes: 30 });
   if (Math.round(payment.amount * 100) !== order.amount_cents) throw new Error("Valor divergente no Pix dos pacotinhos.");
-  const result = await db.from("envelope_orders").update({ mp_order_id: payment.orderId, qr_code: payment.qrCode, qr_code_base64: payment.qrCodeBase64, ticket_url: payment.ticketUrl, expires_at: payment.dateOfExpiration })
+  const result = await db.from("envelope_orders").update({ mp_order_id: payment.orderId, qr_code: payment.qrCode, qr_code_base64: payment.qrCodeBase64, ticket_url: payment.ticketUrl, expires_at: envelopeReservationDeadline(order) })
     .eq("id", order.id).or(`mp_order_id.is.null,mp_order_id.eq.${payment.orderId}`);
   if (result.error) throw result.error;
   const pending = await db.from("envelope_orders").update({ status: "pending" }).eq("id", order.id).eq("status", "creating");
@@ -49,16 +64,46 @@ export async function settleEnvelopePayment(payment: MpOrder) {
   if (error) throw error;
 }
 export async function syncEnvelopeOrder(order: EnvelopeOrder, signal?: AbortSignal) {
-  if (!order.mp_order_id) return;
-  const payment = await getOrder(order.mp_order_id, signal);
-  if (!payment || payment.externalReference !== order.external_reference || Math.round(payment.amount * 100) !== order.amount_cents) throw new Error("Pagamento não localizado ou divergente.");
+  if (!order.mp_order_id) {
+    if (["creating", "pending"].includes(order.status) && envelopeReservationExpired(order)) {
+      await expireEnvelopeOrderWithoutPix(order);
+    }
+    return;
+  }
+  const matches = (payment: MpOrder | null): payment is MpOrder => Boolean(payment && payment.id === order.mp_order_id && payment.externalReference === order.external_reference && Math.round(payment.amount * 100) === order.amount_cents);
+  let payment = await getOrder(order.mp_order_id, signal);
+  if (!matches(payment)) throw new Error("Pagamento não localizado ou divergente.");
+  // Confirma primeiro eventual pagamento concluido: o relogio nao desfaz
+  // pagamento, e credito de frete nao cancela Pix ja pago.
+  await settleEnvelopePayment(payment);
+  if (targetChargeStatus(payment.status, payment.statusDetail)) return;
+  const overdue = ["creating", "pending"].includes(order.status) && envelopeReservationExpired(order);
+  // Frete embutido neste Pix ja coberto por credito adiado disponivel:
+  // cancela para nunca cobrar o mesmo frete duas vezes.
+  let duplicateFreight = false;
+  if (!overdue && (order.kind === "freight" || (order.freight_cents ?? 0) > 0) && order.shipping_date) {
+    const { data, error } = await createAdminClient().rpc("envelope_deferred_freight_credit", { p_customer: order.customer_id, p_day: order.shipping_date });
+    if (error) throw error;
+    duplicateFreight = data === true;
+  }
+  if (overdue || duplicateFreight) {
+    await cancelPixOrder(order.mp_order_id, signal);
+    // Falha/404/cancelamento em processamento nunca libera o frete por
+    // conta propria: so a confirmacao do provedor liquida o pedido.
+    payment = await getOrder(order.mp_order_id, signal);
+    if (!matches(payment)) throw new Error("Cancelamento ainda não confirmado.");
+    await settleEnvelopePayment(payment);
+    if (!targetChargeStatus(payment.status, payment.statusDetail)) {
+      throw new Error("Cancelamento ainda não confirmado.");
+    }
+    return;
+  }
   const qr = qrFrom(payment.raw);
   const { error } = await createAdminClient().from("envelope_orders").update({
     ...(qr.qrCode ? { qr_code: qr.qrCode, qr_code_base64: qr.qrCodeBase64 } : {}),
     ...(qr.ticketUrl ? { ticket_url: qr.ticketUrl } : {}),
   }).eq("id", order.id).eq("mp_order_id", payment.id);
   if (error) throw error;
-  await settleEnvelopePayment(payment);
 }
 export async function loadEnvelopePanel(customerId: string): Promise<EnvelopePanelState> {
   const access = await requireEnvelopeAccess(customerId);
@@ -145,12 +190,19 @@ export async function loadEnvelopeCollectionPage(customerId: string, offset: num
 
 export async function reconcileEnvelopePayments(budget = 10000) {
   const db = createAdminClient(), start = Date.now(); let checked = 0, failed = 0;
-  const { data, error } = await db.from("envelope_orders").select("*").in("status", ["creating", "pending", "review"]).order("created_at").limit(20);
-  if (error) throw error;
-  for (const row of data ?? []) {
-    if (Date.now() - start > budget - 1500) break;
-    try { const signal = AbortSignal.timeout(Math.max(500, Math.min(7000, budget - (Date.now() - start)))); const order = await ensureEnvelopePix(row as EnvelopeOrder, signal); await syncEnvelopeOrder(order, signal); checked++; }
-    catch { failed++; }
+  for (let batch = 0; batch < 10 && Date.now() - start < budget - 1500; batch++) {
+    const { data, error } = await db.rpc("claim_envelope_reconciliation");
+    if (error) throw error;
+    if (!data?.length) break;
+    const results = await Promise.all((data as EnvelopeOrder[]).map(async row => {
+      try {
+        const signal = AbortSignal.timeout(Math.max(500, Math.min(7000, budget - (Date.now() - start))));
+        const order = await ensureEnvelopePix(row, signal);
+        await syncEnvelopeOrder(order, signal);
+        return true;
+      } catch { return false; }
+    }));
+    checked += results.length; failed += results.filter(v => !v).length;
   }
   return { checked, failed };
 }
