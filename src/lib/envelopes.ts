@@ -5,6 +5,7 @@ export type EnvelopeOrder = {
   external_reference: string; mp_order_id: string | null; qr_code: string | null;
   qr_code_base64: string | null; ticket_url: string | null; expires_at: string | null;
   paid_at: string | null; created_at: string; fee_cents: number; refunded_cents: number;
+  reservation_expires_at?: string | null; checked_at?: string | null;
   freight_cents?: number;
   shipping_date?: string | null;
   admin_grant_batch?: string | null;
@@ -35,4 +36,14 @@ export function mergeEnvelopeUnits(current: EnvelopeUnit[], incoming: EnvelopeUn
   return [...current.map(unit => {
     const update = updates.get(unit.id); updates.delete(unit.id); return update ?? unit;
   }), ...updates.values()];
+}
+
+/** Prazo local do Pix do pacotinho: 10 minutos, independente da validade
+ * minima de 30 minutos que o provedor exige para o QR. Vencido o prazo, o
+ * servidor cancela a order no Mercado Pago e libera o frete reservado. */
+export function envelopeReservationDeadline(order: Pick<EnvelopeOrder, "reservation_expires_at" | "created_at">): string {
+  return order.reservation_expires_at || new Date(Date.parse(order.created_at) + 10 * 60_000).toISOString();
+}
+export function envelopeReservationExpired(order: Pick<EnvelopeOrder, "reservation_expires_at" | "created_at">, now = Date.now()): boolean {
+  return Date.parse(envelopeReservationDeadline(order)) <= now;
 }
