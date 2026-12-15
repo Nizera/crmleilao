@@ -893,7 +893,7 @@ async function emitShipmentInternal(input: {
   const storeOrders=await listStoreShippingOrders(input.customerId,batchDate);
   const logistics = await listLogisticsShippingItems(input.customerId,batchDate);
   const logisticsSubtotal = logisticsDeclaredTotal(logistics);
-  if(!picked.length && !storeOrders.length && !logistics.some(i=>['raffle','envelope'].includes(i.source_kind)))throw new Error('Nenhum lote, produto ou prêmio disponível para envio.');
+  if(!picked.length && !storeOrders.length && !logistics.some(i=>['raffle','envelope','replacement'].includes(i.source_kind)))throw new Error('Nenhum lote, produto ou prêmio disponível para envio.');
   const storeSubtotal=storeDeclaredTotal(storeOrders);
   const lotSubtotal = round2(
     picked.reduce((sum, lot) => sum + Number(lot.arremate_value), 0),
