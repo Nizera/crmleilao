@@ -48,7 +48,7 @@ test('limpeza exige lote encerrado e sincronizado; imediato e valores fracionado
  const require=createRequire(import.meta.url);
  const source=(await readFile('src/lib/auction-programming.ts','utf8')).replace('"zod"',JSON.stringify(pathToFileURL(require.resolve('zod')).href));
  const js=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext}}).outputText;
- const {pollOptionCents,programImagesReady,programLotSchema,programSchema,programValidationMessage,canToggleProgramPause,programShowsOnDashboard,nextPauseAction}=await import('data:text/javascript;base64,'+Buffer.from(js).toString('base64'));
+ const {pollOptionCents,POLL_DEFAULT_INCREMENT_CENTS,POLL_DEFAULT_OPTION_COUNT,programImagesReady,programLotSchema,programSchema,programValidationMessage,canToggleProgramPause,programShowsOnDashboard,nextPauseAction}=await import('data:text/javascript;base64,'+Buffer.from(js).toString('base64'));
  const sold={execution_status:'closed',sync_status:'registered',leader_cents:2000,crm_lot_id:'lot'};
  assert.equal(programImagesReady([sold]),true);
  assert.equal(programImagesReady([{...sold,crm_lot_id:null}]),false);
@@ -67,6 +67,8 @@ test('limpeza exige lote encerrado e sincronizado; imediato e valores fracionado
  assert.equal(legacy.modality,'text');assert.equal(legacy.endsAt,null);assert.equal(legacy.lots[0].optionCents,null);
  const pollLot={...lot,optionCents:[500,1000,1500,2000]};
  assert.deepEqual(pollOptionCents(500,500,4),[500,1000,1500,2000]);
+ assert.equal(POLL_DEFAULT_INCREMENT_CENTS,1000);assert.equal(POLL_DEFAULT_OPTION_COUNT,5);
+ assert.deepEqual(pollOptionCents(500,POLL_DEFAULT_INCREMENT_CENTS,POLL_DEFAULT_OPTION_COUNT),[500,1500,2500,3500,4500]);
  assert.equal(programSchema.safeParse({...base,modality:'poll',endsAt:'2099-12-06T20:00:00Z',lots:[pollLot]}).success,true);
  assert.equal(programSchema.safeParse({...base,modality:'poll',endsAt:'2099-12-11T20:00:00Z',lots:[{...pollLot,buyNowCents:null}]}).success,true);
  const noEnds=programSchema.safeParse({...base,modality:'poll',lots:[pollLot]});
@@ -273,4 +275,11 @@ test('formulário da enquete tem imediato configurável na última opção',asyn
  const approval=await readFile('src/components/admin/auction-poll-approval.tsx','utf8');
  assert.match(approval,/Aprovar apuração/);
  assert.match(approval,/approveAuctionPoll/);
+});
+test('padrão da enquete é incremento de R$ 10 com 5 opções',async()=>{
+ const form=await readFile('src/components/admin/auction-program-form.tsx','utf8');
+ assert.match(form,/incrementCents:modality===\"poll\"?POLL_DEFAULT_INCREMENT_CENTS/);
+ assert.match(form,/pollOptionCents\(500,POLL_DEFAULT_INCREMENT_CENTS,POLL_DEFAULT_OPTION_COUNT\)/);
+ assert.match(form,/incrementCents:POLL_DEFAULT_INCREMENT_CENTS,optionCents:pollOptionCents\(l\.startCents\|\|100,POLL_DEFAULT_INCREMENT_CENTS,POLL_DEFAULT_OPTION_COUNT\)/);
+ assert.doesNotMatch(form,/optionCents\?\.length\?\?6|pollOptionCents\([^)]*,6\)/);
 });

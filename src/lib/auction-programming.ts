@@ -3,6 +3,8 @@ import { z } from "zod";
 const cents = z.number().int().positive().max(999999900).refine(v => v % 100 === 0, "Use valores inteiros em reais.");
 export type ProgramModality = "text"|"poll";
 export const POLL_MAX_DAYS = 7;
+export const POLL_DEFAULT_INCREMENT_CENTS = 1000;
+export const POLL_DEFAULT_OPTION_COUNT = 5;
 export function pollOptionCents(startCents:number,incrementCents:number,count:number){
  return Array.from({length:Math.min(12,Math.max(2,count))},(_,i)=>startCents+i*incrementCents);
 }
