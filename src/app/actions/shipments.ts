@@ -254,7 +254,7 @@ async function insuranceFor(
   const logistics = await listLogisticsShippingItems(customerId,day);
   const logisticsTotal = logisticsDeclaredTotal(logistics);
   if(picked.length!==lotIds.length || new Set(lotIds).size!==lotIds.length)throw new Error("Revise os lotes selecionados.");
-  if (!picked.length && !storeOrders.length && !logistics.some(i=>i.source_kind==='raffle'))throw new Error("Nenhum lote, produto ou prêmio elegível.");
+  if (!picked.length && !storeOrders.length && !logistics.some(i=>['raffle','envelope','replacement'].includes(i.source_kind)))throw new Error("Nenhum lote, produto ou prêmio elegível.");
   const storeTotal=storeDeclaredTotal(storeOrders);
   return (
     Math.round(
