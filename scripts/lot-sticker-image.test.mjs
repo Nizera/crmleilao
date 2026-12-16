@@ -64,6 +64,11 @@ test('seletor está ligado ao formulário mantendo upload manual', async () => {
   assert.match(form, /LotStickerPicker/);
   assert.match(form, /Montar com figurinhas/);
   assert.match(form, /Anexar foto|Trocar foto/);
+  // No celular o seletor abre abaixo dos campos: o toque precisa rolar até
+  // ele e dar retorno visual, senão parece que o botão não faz nada.
+  assert.match(form, /scrollIntoView/);
+  assert.match(form, /aria-expanded=\{pickerLot===l\.id\}/);
+  assert.match(form, /Fechar figurinhas/);
   const picker = await readFile(new URL('../src/components/admin/lot-sticker-picker.tsx', import.meta.url), 'utf8');
   assert.match(picker, /Arena Dourada/);
   assert.match(picker, /envelopeImage/);
