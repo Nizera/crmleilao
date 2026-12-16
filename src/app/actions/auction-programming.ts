@@ -21,6 +21,25 @@ export async function setAuctionProgramPaused(id:string,paused:boolean) {
   return {ok:true as const,data:data as {id:string;status:string;pause_state:string;revision:number;command:string|null}};
  }catch(e){rethrowIfRedirect(e);return {ok:false as const,error:e instanceof Error?e.message:"Não foi possível pausar ou retomar o leilão."};}
 }
+export async function updateAuctionProgramLot(programId:string,lotId:string,patch:unknown) {
+ try{const {profile}=await requireAdmin();if(profile.role==="viewer")return {ok:false as const,error:"Seu acesso é somente leitura."};
+  const {z}=await import("zod");
+  const cents=z.number().int().positive().max(999999900).refine(v=>v%100===0);
+  const input=z.object({programId:z.uuid(),lotId:z.uuid(),patch:z.object({
+   title:z.string().trim().min(1).max(160).optional(),
+   description:z.string().max(1200).optional(),
+   startCents:cents.optional(),incrementCents:cents.optional(),
+   buyNowCents:cents.nullable().optional(),
+   optionCents:z.array(cents).min(2).max(12).nullable().optional(),
+  }).strict()}).strict().safeParse({programId,lotId,patch});
+  if(!input.success)return {ok:false as const,error:"Confira os dados do lote: valores em reais inteiros e título preenchido."};
+  const {data,error}=await createAdminClient().rpc("update_auction_program_lot",
+   {p_id:programId,p_lot_id:lotId,p_patch:input.data.patch,p_actor:profile.id});
+  if(error)throw new Error(error.message);
+  revalidatePath("/admin/programacao");revalidatePath(`/admin/programacao/${programId}`);
+  return {ok:true as const,data:data as {id:string;revision:number;position:number}};
+ }catch(e){rethrowIfRedirect(e);return {ok:false as const,error:e instanceof Error?e.message:"Não foi possível alterar o lote."};}
+}
 export async function cancelAuctionProgram(id:string,revision:number) {
  try{const {profile}=await requireAdmin();if(profile.role==="viewer")return {ok:false as const,error:"Seu acesso é somente leitura."};
   const check=programSchema.shape.id.safeParse(id);if(!check.success||!Number.isInteger(revision))return {ok:false as const,error:"Pedido inválido."};

@@ -283,3 +283,44 @@ test('padrão da enquete é incremento de R$ 10 com 5 opções',async()=>{
  assert.match(form,/incrementCents:POLL_DEFAULT_INCREMENT_CENTS,optionCents:pollOptionCents\(l\.startCents\|\|100,POLL_DEFAULT_INCREMENT_CENTS,POLL_DEFAULT_OPTION_COUNT\)/);
  assert.doesNotMatch(form,/optionCents\?\.length\?\?6|pollOptionCents\([^)]*,6\)/);
 });
+
+test('update_lot altera lote na fila, recusa lote aberto e ack com erro restaura',async()=>{
+ const db=new PGlite();try{
+ await db.exec(`create role anon;create role authenticated;create role service_role;
+ create function is_admin() returns boolean language sql as $$select false$$;
+ create table lots(id uuid primary key default gen_random_uuid());`);
+ await db.exec(await readFile(migration,'utf8'));
+ await db.exec(await readFile('supabase/migrations/20261212160000_auction_programming_poll.sql','utf8'));
+ await db.exec(await readFile('supabase/migrations/20261212190000_auction_program_pause.sql','utf8'));
+ await db.exec(await readFile('supabase/migrations/20261216110000_auction_program_update_lot.sql','utf8'));
+ const pid='dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+ const lid='00000000-0000-4000-8000-000000000032';
+ const header={title:'Teste',startsAt:'2099-12-16T14:30:00Z',endsAt:'2099-12-16T18:30:00Z',modality:'poll',instance:'test',groupJid:'123@g.us',source:'crm'};
+ const lots=[{id:lid,title:'MBAPPE PRATA',startCents:7900,incrementCents:1000,buyNowCents:null,imagePath:null,optionCents:[7900,8900,9900,10900,11900]}];
+ const save=async(rev,values,publish)=>(await db.query('select save_auction_program($1,$2,$3::jsonb,$4::jsonb,$5,$6) result',[pid,rev,JSON.stringify(header),JSON.stringify(values),publish,'admin'])).rows[0].result;
+ await save(0,lots,false);
+ await db.query('insert into auction_program_images(path,program_id)values($1,$2)',[`programming/${pid}/a.jpg`,pid]);
+ await save(1,[{...lots[0],imagePath:`programming/${pid}/a.jpg`}],true);
+ await db.query("update auction_programs set status='running' where id=$1",[pid]);
+ const update=async(patch)=>(await db.query('select update_auction_program_lot($1,$2,$3::jsonb,$4) result',[pid,lid,JSON.stringify(patch),'admin'])).rows[0].result;
+ const result=await update({startCents:7500,optionCents:[7500,8500,9500,10500,11500]});
+ assert.equal(result.command,'update_lot');
+ let lot=(await db.query('select start_cents,option_cents from auction_program_lots where id=$1',[lid])).rows[0];
+ assert.equal(lot.start_cents,7500);assert.deepEqual(lot.option_cents,[7500,8500,9500,10500,11500]);
+ const command=(await db.query("select id,manifest from auction_program_commands where kind='update_lot'")).rows[0];
+ assert.equal(command.manifest.previous.startCents,7900);
+ assert.equal(command.manifest.lot.startCents,7500);
+ // Worker recusa (lote abriu no motor): ack com erro restaura o anterior.
+ await db.query('select ack_auction_program($1,$2,$3)',[command.id,'worker','Este lote já abriu e não pode mais ser alterado.']);
+ lot=(await db.query('select start_cents,option_cents from auction_program_lots where id=$1',[lid])).rows[0];
+ assert.equal(lot.start_cents,7900);assert.deepEqual(lot.option_cents,[7900,8900,9900,10900,11900]);
+ // Lote aberto no CRM não altera; opção inválida também não.
+ await db.query("update auction_program_lots set execution_status='open' where id=$1",[lid]);
+ await assert.rejects(update({startCents:7500,optionCents:[7500,8500]}),/já abriu/);
+ await db.query("update auction_program_lots set execution_status='scheduled' where id=$1",[lid]);
+ await assert.rejects(update({startCents:7500,optionCents:[7900,8900]}),/opções da enquete/);
+ const permissions=(await db.query(`select has_function_privilege('authenticated','update_auction_program_lot(uuid,uuid,jsonb,text)','execute') client,
+ has_function_privilege('service_role','update_auction_program_lot(uuid,uuid,jsonb,text)','execute') service`)).rows[0];
+ assert.deepEqual(permissions,{client:false,service:true});
+ }finally{await db.close();}
+});
