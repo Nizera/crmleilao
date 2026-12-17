@@ -5,7 +5,7 @@ import Link from "next/link";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { toast } from "sonner";
 
-import { adjustStock } from "@/app/actions/stock";
+import { adjustCatalogStock, adjustStock } from "@/app/actions/stock";
 import { Button } from "@/components/ui/button";
 import { DateBR } from "@/components/ui/date-br";
 import { Input } from "@/components/ui/input";
@@ -24,7 +24,7 @@ import {
   TabsList,
   TabsTrigger,
 } from "@/components/ui/tabs";
-import type { MovedLotBoxPage, StockMovementPage } from "@/lib/dal";
+import type { CatalogStockPage, MovedLotBoxPage, StockMovementPage } from "@/lib/dal";
 import {
   COLOR_DOT,
   COLOR_LABELS,
@@ -37,6 +37,9 @@ type Props = {
   stock: StockItem[];
   movements: StockMovementPage;
   movedLots: MovedLotBoxPage;
+  catalog: CatalogStockPage;
+  catalogQuery?: string;
+  catalogTipo?: string;
   /** Aba inicial, vinda da URL (?t=) para a paginação não voltar ao topo. */
   tab?: string;
 };
@@ -48,7 +51,7 @@ type MatrixRow = {
   cells: Partial<Record<string, StockItem>>;
 };
 
-export function StockView({ stock, movements, movedLots, tab = "saldo" }: Props) {
+export function StockView({ stock, movements, movedLots, catalog, catalogQuery = "", catalogTipo = "", tab = "saldo" }: Props) {
   const [selected, setSelected] = useState<StockItem | null>(null);
   const [pending, startTransition] = useTransition();
 
@@ -96,7 +99,7 @@ export function StockView({ stock, movements, movedLots, tab = "saldo" }: Props)
     });
   };
 
-  const activeTab = ["movimentos", "caixas"].includes(tab) ? tab : "saldo";
+  const activeTab = ["movimentos", "caixas", "catalogo"].includes(tab) ? tab : "saldo";
 
   return (
     <div className="flex flex-1 flex-col gap-6 p-4 md:gap-8 md:p-6">
@@ -129,6 +132,7 @@ export function StockView({ stock, movements, movedLots, tab = "saldo" }: Props)
             Movimentações ({movements.total})
           </TabsTrigger>
           <TabsTrigger value="caixas">Caixas ({movedLots.total})</TabsTrigger>
+          <TabsTrigger value="catalogo">Catálogo Prizm</TabsTrigger>
         </TabsList>
 
         <TabsContent value="saldo" className="flex flex-col gap-4 pt-4">
@@ -418,6 +422,84 @@ export function StockView({ stock, movements, movedLots, tab = "saldo" }: Props)
                 ) : (
                   <Button variant="outline" size="sm" disabled>Próxima<ChevronRight /></Button>
                 )}
+              </div>
+            </div>
+          )}
+        </TabsContent>
+
+        <TabsContent value="catalogo" className="flex flex-col gap-4 pt-4">
+          <p className="text-sm text-muted-foreground">
+            Prizm: 980 base + 20 Extra Sticker. Busque por código (ex.: SCO10), nome ou seleção,
+            ajuste o saldo e monte o lote na Programação. Fotos entram em fases.
+          </p>
+          <form method="get" className="flex flex-wrap items-end gap-2">
+            <input type="hidden" name="t" value="catalogo" />
+            <div className="grid gap-1.5">
+              <Label htmlFor="catalog-q">Buscar</Label>
+              <Input id="catalog-q" name="q" defaultValue={catalogQuery} placeholder="SCO10, Messi, Scotland…" className="w-64" />
+            </div>
+            <div className="grid gap-1.5">
+              <Label htmlFor="catalog-tipo">Tipo</Label>
+              <select id="catalog-tipo" name="tipo" defaultValue={catalogTipo}
+                className="h-9 rounded-md border bg-background px-2 text-sm">
+                <option value="">Todas</option>
+                <option value="base">Base 980</option>
+                <option value="extra">Extra 20</option>
+              </select>
+            </div>
+            <Button type="submit" variant="outline">Buscar</Button>
+            <span className="text-sm text-muted-foreground">{catalog.total} itens</span>
+          </form>
+          <div className="overflow-x-auto rounded-md border">
+            <Table>
+              <TableHeader><TableRow>
+                <TableHead>Código</TableHead><TableHead>Nome</TableHead><TableHead>Seleção</TableHead>
+                <TableHead>Tipo</TableHead><TableHead className="text-right">Saldo</TableHead>
+                <TableHead>Ajustar (delta)</TableHead><TableHead>Lote</TableHead>
+              </TableRow></TableHeader>
+              <TableBody>
+                {catalog.rows.map((row) => (
+                  <TableRow key={row.id}>
+                    <TableCell className="font-mono font-semibold">{row.codigo}</TableCell>
+                    <TableCell className="font-medium">{row.nome}</TableCell>
+                    <TableCell className="text-muted-foreground">{row.selecao}</TableCell>
+                    <TableCell className="text-muted-foreground">{row.tipo === "extra" ? "Extra" : "Base"}</TableCell>
+                    <TableCell className="text-right font-medium tabular-nums">{row.qty_on_hand}</TableCell>
+                    <TableCell>
+                      <form action={(fd) => startTransition(async () => {
+                        const r = await adjustCatalogStock(fd);
+                        if (!r.ok) toast.error(r.error); else toast.success(`Saldo ${row.codigo}: ${r.data.qty_on_hand} un.`);
+                      })} className="flex gap-1">
+                        <input type="hidden" name="catalogo_id" value={row.id} />
+                        <Input name="qty" inputMode="numeric" placeholder="+1" className="h-8 w-20" aria-label={`Ajustar saldo ${row.codigo}`} />
+                        <Button type="submit" size="sm" variant="outline" disabled={pending}>Aplicar</Button>
+                      </form>
+                    </TableCell>
+                    <TableCell>
+                      <Button asChild size="sm" variant="ghost">
+                        <Link href={`/admin/programacao/novo?catalogo=${row.codigo}`}>Montar lote</Link>
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                ))}
+                {catalog.rows.length === 0 && (
+                  <TableRow><TableCell colSpan={7} className="h-28 text-center text-muted-foreground">
+                    Nenhum item — confira a busca ou a migração do catálogo.
+                  </TableCell></TableRow>
+                )}
+              </TableBody>
+            </Table>
+          </div>
+          {catalog.total > catalog.pageSize && (
+            <div className="flex items-center justify-between text-sm text-muted-foreground">
+              <span>Página {catalog.page} de {Math.ceil(catalog.total / catalog.pageSize)}</span>
+              <div className="flex gap-2">
+                {catalog.page > 1
+                  ? <Button asChild variant="outline" size="sm"><Link href={`?t=catalogo&q=${encodeURIComponent(catalogQuery)}&tipo=${catalogTipo}&cp=${catalog.page - 1}`}><ChevronLeft />Anterior</Link></Button>
+                  : <Button variant="outline" size="sm" disabled><ChevronLeft />Anterior</Button>}
+                {catalog.page * catalog.pageSize < catalog.total
+                  ? <Button asChild variant="outline" size="sm"><Link href={`?t=catalogo&q=${encodeURIComponent(catalogQuery)}&tipo=${catalogTipo}&cp=${catalog.page + 1}`}>Próxima<ChevronRight /></Link></Button>
+                  : <Button variant="outline" size="sm" disabled>Próxima<ChevronRight /></Button>}
               </div>
             </div>
           )}

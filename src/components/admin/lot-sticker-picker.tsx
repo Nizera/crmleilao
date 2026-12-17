@@ -9,6 +9,17 @@ import {
   MAX_STICKERS_PER_LOT, STICKER_PLAYERS, STICKER_RARITIES, stickerCardRects,
   suggestedLotTitle, type StickerRarity, type StickerSelection,
 } from "@/lib/lot-sticker-image";
+import { prizmTitle, searchPrizm, type PrizmItem } from "@/lib/prizm-catalog";
+
+type Pick = ({ source: "legends" } & StickerSelection) | { source: "prizm"; item: PrizmItem };
+const pickKey = (s: Pick) => s.source === "legends" ? `legends:${s.player}:${s.rarity}` : `prizm:${s.item.codigo}`;
+const pickImage = (s: Pick) => s.source === "legends" ? envelopeImage(s.player, s.rarity) : (s.item.imagem ?? undefined);
+function mixedTitle(selection: Pick[]): string {
+  if (selection.every(s => s.source === "legends"))
+    return suggestedLotTitle(selection as StickerSelection[]);
+  return selection.map(s => s.source === "legends"
+    ? suggestedLotTitle([s]) : prizmTitle(s.item)).join(", ");
+}
 
 const SIZE = 1080;
 const GOLD = "245,183,49";
@@ -54,7 +65,7 @@ function roundedPath(ctx: CanvasRenderingContext2D, x: number, y: number, w: num
   ctx.roundRect(x, y, w, h, r);
 }
 
-async function drawArenaDourada(canvas: HTMLCanvasElement, selection: StickerSelection[]) {
+async function drawArenaDourada(canvas: HTMLCanvasElement, selection: Pick[]) {
   canvas.width = SIZE; canvas.height = SIZE;
   const ctx = canvas.getContext("2d")!;
   // Fundo: gradiente preto→marrom dourado, brilho central e linhas diagonais.
@@ -87,7 +98,7 @@ async function drawArenaDourada(canvas: HTMLCanvasElement, selection: StickerSel
   ctx.beginPath(); ctx.moveTo(470, 228); ctx.lineTo(610, 228); ctx.stroke();
   // Cartas em linhas de até 4, última linha centralizada.
   const cards = await Promise.all(selection.map(async s => {
-    const url = envelopeImage(s.player, s.rarity);
+    const url = pickImage(s);
     if (!url) throw new Error("Figurinha sem foto no catálogo.");
     return trimmedCard(await loadImage(url));
   }));
@@ -113,7 +124,12 @@ export function LotStickerPicker({ onUse, onClose }: {
   onUse: (image: Blob, suggestedTitle: string) => void;
   onClose: () => void;
 }) {
-  const [selection, setSelection] = useState<StickerSelection[]>([]);
+  const [selection, setSelection] = useState<Pick[]>([]);
+  const [tab, setTab] = useState<"legends" | "prizm">("legends");
+  const [prizmQuery, setPrizmQuery] = useState("");
+  const [prizmTipo, setPrizmTipo] = useState<"todas" | "base" | "extra">("todas");
+  const [prizmPage, setPrizmPage] = useState(1);
+  const prizm = searchPrizm(prizmQuery, prizmTipo, prizmPage);
   const [query, setQuery] = useState("");
   const [rarityFilter, setRarityFilter] = useState<StickerRarity | "todas">("todas");
   const [error, setError] = useState("");
@@ -125,19 +141,18 @@ export function LotStickerPicker({ onUse, onClose }: {
     (rarityFilter === "todas" || rarity.key === rarityFilter) &&
     player.name.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
       .includes(query.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "")));
-  const orderOf = (player: string, rarity: StickerRarity) =>
-    selection.findIndex(s => s.player === player && s.rarity === rarity);
+  const orderOf = (key: string) => selection.findIndex(s => pickKey(s) === key);
 
-  function toggle(player: string, rarity: StickerRarity) {
+  function toggle(pick: Pick) {
     setError("");
     setSelection(current => {
-      const at = current.findIndex(s => s.player === player && s.rarity === rarity);
+      const at = current.findIndex(s => pickKey(s) === pickKey(pick));
       if (at >= 0) return current.filter((_, i) => i !== at);
       if (current.length >= MAX_STICKERS_PER_LOT) {
         setError(`Máximo de ${MAX_STICKERS_PER_LOT} figurinhas por lote.`);
         return current;
       }
-      return [...current, { player, rarity }];
+      return [...current, pick];
     });
   }
 
@@ -155,7 +170,7 @@ export function LotStickerPicker({ onUse, onClose }: {
     if (!selection.length || !canvasRef.current) return;
     await render();
     canvasRef.current.toBlob(blob => {
-      if (blob) onUse(blob, suggestedLotTitle(selection));
+      if (blob) onUse(blob, mixedTitle(selection));
       else setError("Não foi possível gerar a imagem.");
     }, "image/jpeg", 0.9);
   }
@@ -167,6 +182,48 @@ export function LotStickerPicker({ onUse, onClose }: {
     </div>
     <div className="grid gap-4 lg:grid-cols-[1fr_320px]">
       <div className="grid content-start gap-3">
+        <div className="flex gap-2" role="tablist" aria-label="Catálogo">
+          <Button size="sm" variant={tab === "legends" ? "default" : "outline"} onClick={() => setTab("legends")}>Legends</Button>
+          <Button size="sm" variant={tab === "prizm" ? "default" : "outline"} onClick={() => setTab("prizm")}>Prizm</Button>
+        </div>
+        {tab === "prizm" ? <>
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="relative min-w-48 flex-1">
+            <Search className="pointer-events-none absolute left-2.5 top-2.5 size-4 text-muted-foreground" />
+            <Input aria-label="Buscar Prizm por código, nome ou seleção" placeholder="Código, nome ou seleção… ex.: SCO10"
+              value={prizmQuery} onChange={e => { setPrizmQuery(e.target.value); setPrizmPage(1); }} className="pl-9" />
+          </label>
+          {([["todas", "Todas"], ["base", "Base 980"], ["extra", "Extra 20"]] as const).map(([k, label]) =>
+            <Button key={k} size="sm" variant={prizmTipo === k ? "default" : "outline"}
+              onClick={() => { setPrizmTipo(k); setPrizmPage(1); }}>{label}</Button>)}
+        </div>
+        <p className="text-xs text-muted-foreground">
+          {prizm.total} itens · página {prizm.page}/{prizm.pages}. Fotos em fases: item sem foto fica pesquisável e entra no lote quando a foto for cadastrada.
+        </p>
+        <div className="grid max-h-96 grid-cols-4 gap-2 overflow-y-auto pr-1 sm:grid-cols-5">
+          {prizm.items.map(item => {
+            const order = orderOf(`prizm:${item.codigo}`);
+            return <button key={item.codigo} type="button" disabled={!item.imagem}
+              aria-pressed={order >= 0}
+              aria-label={`${prizmTitle(item)}${item.imagem ? "" : ", sem foto ainda"}`}
+              onClick={() => toggle({ source: "prizm", item })}
+              className={`relative grid gap-1 rounded-lg border p-1.5 text-left transition disabled:opacity-60 ${order >= 0 ? "border-amber-500 ring-2 ring-amber-500/40" : "hover:border-amber-500/60"}`}>
+              {item.imagem
+                ? <Image unoptimized width={120} height={160} loading="lazy" src={item.imagem} alt="" className="h-24 w-full rounded bg-muted object-contain" />
+                : <span className="flex h-24 items-center justify-center rounded bg-muted text-[11px] text-muted-foreground">sem foto</span>}
+              <span className="truncate text-[11px] font-medium leading-tight">{item.codigo} · {item.nome}</span>
+              <span className="text-[11px] leading-tight text-muted-foreground">{item.tipo === "extra" ? "Extra Sticker" : item.selecao}</span>
+              {order >= 0 && <span className="absolute right-1 top-1 flex size-6 items-center justify-center rounded-full bg-amber-500 text-xs font-bold text-black">{order + 1}</span>}
+            </button>;
+          })}
+          {!prizm.items.length && <p className="col-span-full py-8 text-center text-sm text-muted-foreground">Nenhuma Prizm encontrada.</p>}
+        </div>
+        <div className="flex items-center justify-between text-sm">
+          <Button size="sm" variant="outline" disabled={prizm.page <= 1} onClick={() => setPrizmPage(prizm.page - 1)}>Anterior</Button>
+          <span className="text-muted-foreground">{prizm.page} / {prizm.pages}</span>
+          <Button size="sm" variant="outline" disabled={prizm.page >= prizm.pages} onClick={() => setPrizmPage(prizm.page + 1)}>Próxima</Button>
+        </div>
+        </> : <>
         <div className="flex flex-wrap items-center gap-2">
           <label className="relative min-w-48 flex-1">
             <Search className="pointer-events-none absolute left-2.5 top-2.5 size-4 text-muted-foreground" />
@@ -183,12 +240,12 @@ export function LotStickerPicker({ onUse, onClose }: {
         </p>
         <div className="grid max-h-96 grid-cols-4 gap-2 overflow-y-auto pr-1 sm:grid-cols-5">
           {visible.map(({ player, rarity }) => {
-            const order = orderOf(player.key, rarity.key);
+            const order = orderOf(`legends:${player.key}:${rarity.key}`);
             const url = envelopeImage(player.key, rarity.key);
             return <button key={`${player.key}:${rarity.key}`} type="button"
               aria-pressed={order >= 0}
               aria-label={`${player.name} ${rarity.label}${order >= 0 ? `, posição ${order + 1}` : ""}`}
-              onClick={() => toggle(player.key, rarity.key)}
+              onClick={() => toggle({ source: "legends", player: player.key, rarity: rarity.key })}
               className={`relative grid gap-1 rounded-lg border p-1.5 text-left transition ${order >= 0 ? "border-amber-500 ring-2 ring-amber-500/40" : "hover:border-amber-500/60"}`}>
               {url && <Image unoptimized width={120} height={160} loading="lazy" src={url}
                 alt="" className="h-24 w-full rounded bg-muted object-contain" />}
@@ -199,12 +256,13 @@ export function LotStickerPicker({ onUse, onClose }: {
           })}
           {!visible.length && <p className="col-span-full py-8 text-center text-sm text-muted-foreground">Nenhuma figurinha encontrada.</p>}
         </div>
+        </>}
       </div>
       <div className="grid content-start gap-3">
         <canvas ref={canvasRef} width={SIZE} height={SIZE} aria-label="Prévia da imagem do lote"
           className="aspect-square w-full rounded-xl border bg-black object-contain" />
         {selection.length > 0
-          ? <p className="text-sm"><span className="text-muted-foreground">Título sugerido:</span> <strong>{suggestedLotTitle(selection)}</strong></p>
+          ? <p className="text-sm"><span className="text-muted-foreground">Título sugerido:</span> <strong>{mixedTitle(selection)}</strong></p>
           : <p className="text-sm text-muted-foreground">Escolha ao menos uma figurinha para gerar a imagem.</p>}
         <div className="flex gap-2">
           <Button disabled={!selection.length} onClick={() => void use()}>
