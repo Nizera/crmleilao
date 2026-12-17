@@ -24,7 +24,7 @@ import {
   TabsList,
   TabsTrigger,
 } from "@/components/ui/tabs";
-import type { CatalogStockPage, MovedLotBoxPage, StockMovementPage } from "@/lib/dal";
+import type { CatalogFormato, CatalogStockPage, MovedLotBoxPage, StockMovementPage } from "@/lib/dal";
 import {
   COLOR_DOT,
   COLOR_LABELS,
@@ -40,6 +40,7 @@ type Props = {
   catalog: CatalogStockPage;
   catalogQuery?: string;
   catalogTipo?: string;
+  catalogFormato?: CatalogFormato;
   /** Aba inicial, vinda da URL (?t=) para a paginação não voltar ao topo. */
   tab?: string;
 };
@@ -51,7 +52,9 @@ type MatrixRow = {
   cells: Partial<Record<string, StockItem>>;
 };
 
-export function StockView({ stock, movements, movedLots, catalog, catalogQuery = "", catalogTipo = "", tab = "saldo" }: Props) {
+export function StockView({ stock, movements, movedLots, catalog, catalogQuery = "", catalogTipo = "", catalogFormato = "prizm", tab = "saldo" }: Props) {
+  const isGold = catalogFormato === "gold_crumple";
+  const catalogTab = isGold ? "catalogo-gold" : "catalogo";
   const [selected, setSelected] = useState<StockItem | null>(null);
   const [pending, startTransition] = useTransition();
 
@@ -99,7 +102,7 @@ export function StockView({ stock, movements, movedLots, catalog, catalogQuery =
     });
   };
 
-  const activeTab = ["movimentos", "caixas", "catalogo"].includes(tab) ? tab : "saldo";
+  const activeTab = ["movimentos", "caixas", "catalogo", "catalogo-gold"].includes(tab) ? tab : "saldo";
 
   return (
     <div className="flex flex-1 flex-col gap-6 p-4 md:gap-8 md:p-6">
@@ -132,7 +135,8 @@ export function StockView({ stock, movements, movedLots, catalog, catalogQuery =
             Movimentações ({movements.total})
           </TabsTrigger>
           <TabsTrigger value="caixas">Caixas ({movedLots.total})</TabsTrigger>
-          <TabsTrigger value="catalogo">Catálogo Prizm</TabsTrigger>
+          <TabsTrigger value="catalogo" asChild><Link href="?t=catalogo&formato=prizm">Catálogo Prizm</Link></TabsTrigger>
+          <TabsTrigger value="catalogo-gold" asChild><Link href="?t=catalogo-gold&formato=gold_crumple">Catálogo Gold Crumple</Link></TabsTrigger>
         </TabsList>
 
         <TabsContent value="saldo" className="flex flex-col gap-4 pt-4">
@@ -427,18 +431,20 @@ export function StockView({ stock, movements, movedLots, catalog, catalogQuery =
           )}
         </TabsContent>
 
-        <TabsContent value="catalogo" className="flex flex-col gap-4 pt-4">
+        <TabsContent value={catalogTab} className="flex flex-col gap-4 pt-4">
           <p className="text-sm text-muted-foreground">
-            Prizm: 980 base + 20 Extra Sticker. Busque por código (ex.: SCO10), nome ou seleção,
-            ajuste o saldo e monte o lote na Programação. Fotos entram em fases.
+            {isGold
+              ? "Gold Crumple: 980 base. Busque por código (ex.: SCO10), nome ou seleção, ajuste o saldo e monte o lote na Programação."
+              : "Prizm: 980 base + 20 Extra Sticker. Busque por código (ex.: SCO10), nome ou seleção, ajuste o saldo e monte o lote na Programação. Fotos entram em fases."}
           </p>
           <form method="get" className="flex flex-wrap items-end gap-2">
-            <input type="hidden" name="t" value="catalogo" />
+            <input type="hidden" name="t" value={catalogTab} />
+            <input type="hidden" name="formato" value={catalogFormato} />
             <div className="grid gap-1.5">
               <Label htmlFor="catalog-q">Buscar</Label>
               <Input id="catalog-q" name="q" defaultValue={catalogQuery} placeholder="SCO10, Messi, Scotland…" className="w-64" />
             </div>
-            <div className="grid gap-1.5">
+            {!isGold && <div className="grid gap-1.5">
               <Label htmlFor="catalog-tipo">Tipo</Label>
               <select id="catalog-tipo" name="tipo" defaultValue={catalogTipo}
                 className="h-9 rounded-md border bg-background px-2 text-sm">
@@ -446,7 +452,7 @@ export function StockView({ stock, movements, movedLots, catalog, catalogQuery =
                 <option value="base">Base 980</option>
                 <option value="extra">Extra 20</option>
               </select>
-            </div>
+            </div>}
             <Button type="submit" variant="outline">Buscar</Button>
             <span className="text-sm text-muted-foreground">{catalog.total} itens</span>
           </form>
@@ -477,14 +483,14 @@ export function StockView({ stock, movements, movedLots, catalog, catalogQuery =
                     </TableCell>
                     <TableCell>
                       <Button asChild size="sm" variant="ghost">
-                        <Link href={`/admin/programacao/novo?catalogo=${row.codigo}`}>Montar lote</Link>
+                        <Link href={`/admin/programacao/novo?catalogo=${row.codigo}&formato=${catalogFormato}`}>Montar lote</Link>
                       </Button>
                     </TableCell>
                   </TableRow>
                 ))}
                 {catalog.rows.length === 0 && (
                   <TableRow><TableCell colSpan={7} className="h-28 text-center text-muted-foreground">
-                    Nenhum item — confira a busca ou a migração do catálogo.
+                    Nenhum item — confira a busca ou a migração do catálogo{isGold ? " Gold Crumple (20261217190000)" : ""}.
                   </TableCell></TableRow>
                 )}
               </TableBody>
@@ -495,10 +501,10 @@ export function StockView({ stock, movements, movedLots, catalog, catalogQuery =
               <span>Página {catalog.page} de {Math.ceil(catalog.total / catalog.pageSize)}</span>
               <div className="flex gap-2">
                 {catalog.page > 1
-                  ? <Button asChild variant="outline" size="sm"><Link href={`?t=catalogo&q=${encodeURIComponent(catalogQuery)}&tipo=${catalogTipo}&cp=${catalog.page - 1}`}><ChevronLeft />Anterior</Link></Button>
+                  ? <Button asChild variant="outline" size="sm"><Link href={`?t=${catalogTab}&formato=${catalogFormato}&q=${encodeURIComponent(catalogQuery)}&tipo=${catalogTipo}&cp=${catalog.page - 1}`}><ChevronLeft />Anterior</Link></Button>
                   : <Button variant="outline" size="sm" disabled><ChevronLeft />Anterior</Button>}
                 {catalog.page * catalog.pageSize < catalog.total
-                  ? <Button asChild variant="outline" size="sm"><Link href={`?t=catalogo&q=${encodeURIComponent(catalogQuery)}&tipo=${catalogTipo}&cp=${catalog.page + 1}`}>Próxima<ChevronRight /></Link></Button>
+                  ? <Button asChild variant="outline" size="sm"><Link href={`?t=${catalogTab}&formato=${catalogFormato}&q=${encodeURIComponent(catalogQuery)}&tipo=${catalogTipo}&cp=${catalog.page + 1}`}>Próxima<ChevronRight /></Link></Button>
                   : <Button variant="outline" size="sm" disabled>Próxima<ChevronRight /></Button>}
               </div>
             </div>
