@@ -1,8 +1,10 @@
 // Catalogo Prizm: 980 base + 20 Extra Sticker (os 20 jogadores Legends).
-// Imagens em fases: Fase A = craques ja coletados; demais itens ficam
-// pesquisaveis e com saldo no Estoque, selecionaveis no lote quando a foto entrar.
+// Fotos das 1000 no bucket lot-images (catalogo/prizm/CODIGO.webp):
+// base = arte oficial da edicao standard (mesma arte da Prizm, sem o
+// acabamento holografico); Extra = foto real da figurinha Extra.
+const PRIZM_IMAGE_BASE = "https://hpfiuyzdyojnqfkdqyql.supabase.co/storage/v1/object/public/lot-images/catalogo/prizm";
 export interface PrizmItem { codigo: string; nome: string; selecao: string; tipo: "base" | "extra"; imagem: string | null }
-export const PRIZM_CATALOG: PrizmItem[] = [
+const PRIZM_CATALOG_RAW: PrizmItem[] = [
   {"codigo": "00", "nome": "Panini Logo", "selecao": "We Are Panini", "tipo": "base", "imagem": null},
   {"codigo": "FWC1", "nome": "Official Emblem 1", "selecao": "FIFA World Cup 2026", "tipo": "base", "imagem": null},
   {"codigo": "FWC2", "nome": "Official Emblem 2", "selecao": "FIFA World Cup 2026", "tipo": "base", "imagem": null},
@@ -1004,6 +1006,7 @@ export const PRIZM_CATALOG: PrizmItem[] = [
   {"codigo": "EXTRA19", "nome": "Federico Valverde", "selecao": "Uruguay", "tipo": "extra", "imagem": null},
   {"codigo": "EXTRA20", "nome": "Christian Pulisic", "selecao": "USA", "tipo": "extra", "imagem": null},
 ];
+export const PRIZM_CATALOG: PrizmItem[] = PRIZM_CATALOG_RAW.map(i => ({ ...i, imagem: `${PRIZM_IMAGE_BASE}/${i.codigo}.webp` }));
 export const PRIZM_PAGE_SIZE = 40;
 const norm = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "");
 export function searchPrizm(query: string, tipo: "todas" | "base" | "extra", page: number) {
