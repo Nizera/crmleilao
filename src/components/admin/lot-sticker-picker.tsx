@@ -198,7 +198,7 @@ export function LotStickerPicker({ onUse, onClose }: {
               onClick={() => { setPrizmTipo(k); setPrizmPage(1); }}>{label}</Button>)}
         </div>
         <p className="text-xs text-muted-foreground">
-          {prizm.total} itens · página {prizm.page}/{prizm.pages}. Fotos em fases: item sem foto fica pesquisável e entra no lote quando a foto for cadastrada.
+          {prizm.total} itens · página {prizm.page}/{prizm.pages}. Seleções em render oficial Prizm Silver; intro e Extra com a melhor imagem disponível.
         </p>
         <div className="grid max-h-96 grid-cols-4 gap-2 overflow-y-auto pr-1 sm:grid-cols-5">
           {prizm.items.map(item => {
