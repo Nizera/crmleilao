@@ -26,13 +26,13 @@ async function photo(file:Blob){
   if(blob&&blob.size<400000)break;
  }if(!blob||blob.size>3_000_000)throw new Error("A foto precisa ficar abaixo de 3 MB.");return blob;}finally{bitmap.close();}
 }
-export function AuctionProgramForm({initial,defaultIncrement,initialDate}:{initial?:AuctionProgram;defaultIncrement:number;initialDate:string}){
+export function AuctionProgramForm({initial,defaultIncrement,initialDate,presetLotTitle}:{initial?:AuctionProgram;defaultIncrement:number;initialDate:string;presetLotTitle?:string}){
  const router=useRouter();const [id]=useState(()=>initial?.id??crypto.randomUUID());
  const [revision,setRevision]=useState(initial?.revision??0);const [title,setTitle]=useState(initial?.title??"Leilão — Os Caras das Legends");
  const [date,setDate]=useState(local(initial?.starts_at??initialDate));
  const [modality,setModality]=useState<ProgramModality>(initial?.modality??"text");
  const [endsDate,setEndsDate]=useState(initial?.ends_at?local(initial.ends_at):"");
- const [lots,setLots]=useState<ProgramLotInput[]>(()=>initial?.auction_program_lots.map(l=>({id:l.id,title:l.title,description:l.description,imagePath:l.image_path,startCents:l.start_cents,incrementCents:l.increment_cents,buyNowCents:l.buy_now_cents,optionCents:l.option_cents??null}))??[]);
+ const [lots,setLots]=useState<ProgramLotInput[]>(()=>initial?.auction_program_lots.map(l=>({id:l.id,title:l.title,description:l.description,imagePath:l.image_path,startCents:l.start_cents,incrementCents:l.increment_cents,buyNowCents:l.buy_now_cents,optionCents:l.option_cents??null}))??(presetLotTitle?[{id:crypto.randomUUID(),title:presetLotTitle,description:"",imagePath:null,startCents:500,incrementCents:1000,buyNowCents:null,optionCents:null}]:[]));
  const [busy,setBusy]=useState(false),[error,setError]=useState(""),[notice,setNotice]=useState(""),[review,setReview]=useState(false);
  const [previews,setPreviews]=useState<Record<string,string>>({});const [pickerLot,setPickerLot]=useState<string|null>(null);const urls=useRef<string[]>([]);
  useEffect(()=>()=>{for(const url of urls.current)URL.revokeObjectURL(url);},[]);

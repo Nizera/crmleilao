@@ -676,6 +676,36 @@ export const listLotItems = cache(
   },
 );
 
+export type CatalogStockRow = {
+  id: string; codigo: string; nome: string; selecao: string;
+  tipo: "base" | "extra"; imagem_url: string | null; qty_on_hand: number;
+};
+export type CatalogStockPage = { rows: CatalogStockRow[]; total: number; page: number; pageSize: number };
+
+/** Catálogo Prizm com saldo (aba Catálogo do Estoque), busca + paginação no banco. */
+export async function listCatalogStock(opts: { query?: string; tipo?: string; page?: number } = {}): Promise<CatalogStockPage> {
+  const pageSize = 60;
+  const page = Math.max(1, opts.page ?? 1);
+  const supabase = await createClient();
+  let query = supabase.from("catalogo_figurinhas")
+    .select("id,codigo,nome,selecao,tipo,imagem_url,estoque:catalogo_estoque(qty_on_hand)", { count: "exact" })
+    .eq("formato", "prizm").eq("ativo", true);
+  if (opts.tipo === "base" || opts.tipo === "extra") query = query.eq("tipo", opts.tipo);
+  const q = (opts.query ?? "").trim().replace(/[%_,()]/g, " ");
+  if (q) query = query.or(`codigo.ilike.%${q}%,nome.ilike.%${q}%,selecao.ilike.%${q}%`);
+  const { data, error, count } = await query
+    .order("tipo", { ascending: true }).order("codigo", { ascending: true })
+    .range((page - 1) * pageSize, page * pageSize - 1);
+  if (error) throw new Error(`Falha ao carregar catálogo: ${error.message}`);
+  const rows = ((data ?? []) as unknown as Array<Record<string, unknown>>).map(r => {
+    const est = Array.isArray(r.estoque) ? r.estoque[0] : r.estoque;
+    return { id: r.id, codigo: r.codigo, nome: r.nome, selecao: r.selecao, tipo: r.tipo,
+      imagem_url: r.imagem_url ?? null,
+      qty_on_hand: Number((est as { qty_on_hand?: number } | null)?.qty_on_hand ?? 0) } as CatalogStockRow;
+  });
+  return { rows, total: count ?? rows.length, page, pageSize };
+}
+
 export type StockMovementPage = {
   rows: StockMovement[];
   total: number;
