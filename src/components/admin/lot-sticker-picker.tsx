@@ -38,7 +38,7 @@ function loadImage(src: string): Promise<HTMLImageElement> {
   });
 }
 
-/** Recorta margens transparentes/quase brancas e devolve a carta com borda branca uniforme. */
+/** Recorta margens transparentes/quase brancas e devolve a carta com margem transparente uniforme. */
 function trimmedCard(img: HTMLImageElement): HTMLCanvasElement {
   const src = document.createElement("canvas");
   src.width = img.naturalWidth; src.height = img.naturalHeight;
@@ -59,7 +59,6 @@ function trimmedCard(img: HTMLImageElement): HTMLCanvasElement {
   out.width = maxX - minX + 1 + border * 2;
   out.height = maxY - minY + 1 + border * 2;
   const octx = out.getContext("2d")!;
-  octx.fillStyle = "#fff"; octx.fillRect(0, 0, out.width, out.height);
   octx.drawImage(src, minX, minY, maxX - minX + 1, maxY - minY + 1, border, border, maxX - minX + 1, maxY - minY + 1);
   return out;
 }
@@ -72,6 +71,8 @@ function roundedPath(ctx: CanvasRenderingContext2D, x: number, y: number, w: num
 async function drawArenaDourada(canvas: HTMLCanvasElement, selection: Pick[]) {
   canvas.width = SIZE; canvas.height = SIZE;
   const ctx = canvas.getContext("2d")!;
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
   // Fundo: gradiente preto→marrom dourado, brilho central e linhas diagonais.
   const grad = ctx.createLinearGradient(0, 0, 0, SIZE);
   grad.addColorStop(0, "rgb(8,8,8)"); grad.addColorStop(1, "rgb(28,19,4)");
@@ -117,22 +118,20 @@ async function drawArenaDourada(canvas: HTMLCanvasElement, selection: Pick[]) {
   rects.forEach((r, i) => {
     const radius = Math.max(10, r.w * 0.045);
     ctx.save();
-    ctx.shadowColor = "rgba(0,0,0,0.65)"; ctx.shadowBlur = 32; ctx.shadowOffsetY = 14;
-    roundedPath(ctx, r.x, r.y, r.w, r.h, radius);
-    ctx.fillStyle = "#000"; ctx.fill();
-    ctx.restore();
-    ctx.save();
     roundedPath(ctx, r.x, r.y, r.w, r.h, radius); ctx.clip();
     // Contain por carta, centralizado: nunca estica/corta proporções
-    // diferentes (base 0,715 × Extra 0,855/0,650); sobra vira borda branca.
-    ctx.fillStyle = "#fff"; ctx.fillRect(r.x, r.y, r.w, r.h);
+    // diferentes (base 0,715 × Extra 0,855/0,650); a sobra fica
+    // transparente e mostra o fundo da Arena (sem fill branco/preto).
     const { w: cw, h: ch } = cardSize(cards[i]);
     const scale = Math.min(r.w / cw, r.h / ch);
     const dw = cw * scale, dh = ch * scale;
     ctx.drawImage(cards[i], r.x + (r.w - dw) / 2, r.y + (r.h - dh) / 2, dw, dh);
     ctx.restore();
+    ctx.save();
+    ctx.shadowColor = "rgba(0,0,0,0.65)"; ctx.shadowBlur = 32; ctx.shadowOffsetY = 14;
     ctx.strokeStyle = `rgba(${GOLD},0.82)`; ctx.lineWidth = 3;
     roundedPath(ctx, r.x - 2, r.y - 2, r.w + 3, r.h + 3, radius + 2); ctx.stroke();
+    ctx.restore();
   });
 }
 
@@ -222,7 +221,7 @@ export function LotStickerPicker({ onUse, onClose }: {
             ? "Gold Crumple: as 980 base no acabamento dourado amassado."
             : "Seleções em render oficial Prizm Silver; intro e Extra com a melhor imagem disponível."}
         </p>
-        <div className="grid max-h-96 grid-cols-4 gap-2 overflow-y-auto pr-1 sm:grid-cols-5">
+        <div className="grid max-h-96 grid-cols-3 gap-2 overflow-y-auto pr-1 sm:grid-cols-5">
           {catalogPageData.items.map(item => {
             const order = orderOf(`${tab}:${item.codigo}`);
             return <button key={item.codigo} type="button" disabled={!item.imagem}
@@ -231,8 +230,8 @@ export function LotStickerPicker({ onUse, onClose }: {
               onClick={() => toggle(tab === "gold" ? { source: "gold", item: item as GoldCrumpleItem } : { source: "prizm", item: item as PrizmItem })}
               className={`relative grid gap-1 rounded-lg border p-1.5 text-left transition disabled:opacity-60 ${order >= 0 ? "border-amber-500 ring-2 ring-amber-500/40" : "hover:border-amber-500/60"}`}>
               {item.imagem
-                ? <Image unoptimized width={120} height={160} loading="lazy" src={item.imagem} alt="" className="h-24 w-full rounded bg-white object-contain p-1" />
-                : <span className="flex h-24 items-center justify-center rounded bg-muted text-[11px] text-muted-foreground">sem foto</span>}
+                ? <Image unoptimized width={120} height={160} loading="lazy" src={item.imagem} alt="" className="aspect-[300/419] w-full rounded object-contain" />
+                : <span className="flex aspect-[300/419] w-full items-center justify-center rounded bg-muted text-[11px] text-muted-foreground">sem foto</span>}
               <span className="truncate text-[11px] font-medium leading-tight">{item.codigo} · {item.nome}</span>
               <span className="text-[11px] leading-tight text-muted-foreground">{item.tipo === "extra" ? "Extra Sticker" : item.selecao}</span>
               {order >= 0 && <span className="absolute right-1 top-1 flex size-6 items-center justify-center rounded-full bg-amber-500 text-xs font-bold text-black">{order + 1}</span>}

@@ -27,3 +27,27 @@ test("titulo com nome e ligacao estoque-programacao no codigo", () => {
   const migration = readFileSync(new URL("../supabase/migrations/20261217160000_catalogo_prizm_estoque.sql", import.meta.url), "utf8");
   assert.match(migration, /catalogo_figurinhas/); assert.match(migration, /catalogo_ids/);
 });
+test("Extra: titulo Prizm so nos confirmados e cache-bust so no Extra", () => {
+  const confirmados = ["EXTRA1","EXTRA2","EXTRA3","EXTRA4","EXTRA6","EXTRA8","EXTRA9","EXTRA11","EXTRA12","EXTRA13","EXTRA16","EXTRA17","EXTRA18","EXTRA19","EXTRA20"];
+  const semPrizm = ["EXTRA5","EXTRA7","EXTRA10","EXTRA14","EXTRA15"];
+  for (const codigo of confirmados) {
+    const item = mod.PRIZM_CATALOG.find(i => i.codigo === codigo);
+    assert.equal(mod.prizmTitle(item), `PRIZM EXTRA ${item.nome.toUpperCase()}`);
+  }
+  for (const codigo of semPrizm) {
+    const item = mod.PRIZM_CATALOG.find(i => i.codigo === codigo);
+    assert.equal(mod.prizmTitle(item), `EXTRA STICKER ${item.nome.toUpperCase()}`);
+    assert.doesNotMatch(mod.prizmTitle(item), /PRIZM/);
+  }
+  for (const item of mod.PRIZM_CATALOG.filter(i => i.tipo === "extra"))
+    assert.ok(item.imagem.endsWith(`/${item.codigo}.webp?v=extra20261217c`), item.imagem);
+  for (const item of mod.PRIZM_CATALOG.filter(i => i.tipo === "base"))
+    assert.ok(item.imagem.endsWith(`/${item.codigo}.webp`), item.imagem);
+});
+test("picker: thumbnail contain sem fundo branco e canvas sem fill branco", () => {
+  const picker = readFileSync(new URL("../src/components/admin/lot-sticker-picker.tsx", import.meta.url), "utf8");
+  assert.match(picker, /aspect-\[300\/419\] w-full rounded object-contain/);
+  assert.match(picker, /grid-cols-3[^"]*sm:grid-cols-5/);
+  assert.match(picker, /imageSmoothingQuality = "high"/);
+  assert.doesNotMatch(picker, /bg-white|fillStyle = "#fff"|object-cover/);
+});

@@ -1006,7 +1006,13 @@ const PRIZM_CATALOG_RAW: PrizmItem[] = [
   {"codigo": "EXTRA19", "nome": "Federico Valverde", "selecao": "Uruguay", "tipo": "extra", "imagem": null},
   {"codigo": "EXTRA20", "nome": "Christian Pulisic", "selecao": "USA", "tipo": "extra", "imagem": null},
 ];
-export const PRIZM_CATALOG: PrizmItem[] = PRIZM_CATALOG_RAW.map(i => ({ ...i, imagem: `${PRIZM_IMAGE_BASE}/${i.codigo}.webp` }));
+// Extra com foto Prizm real confirmada; as demais (EXTRA5, 7, 10, 14, 15)
+// nao tem foto Prizm limpa, entao o titulo nao afirma Prizm.
+const PRIZM_EXTRA_CONFIRMADOS = new Set(["EXTRA1", "EXTRA2", "EXTRA3", "EXTRA4", "EXTRA6", "EXTRA8", "EXTRA9", "EXTRA11", "EXTRA12", "EXTRA13", "EXTRA16", "EXTRA17", "EXTRA18", "EXTRA19", "EXTRA20"]);
+export const PRIZM_CATALOG: PrizmItem[] = PRIZM_CATALOG_RAW.map(i => ({
+  ...i,
+  imagem: `${PRIZM_IMAGE_BASE}/${i.codigo}.webp${i.tipo === "extra" ? "?v=extra20261217c" : ""}`,
+}));
 export const PRIZM_PAGE_SIZE = 40;
 const norm = (s: string) => s.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "");
 export function searchPrizm(query: string, tipo: "todas" | "base" | "extra", page: number) {
@@ -1019,5 +1025,8 @@ export function searchPrizm(query: string, tipo: "todas" | "base" | "extra", pag
   return { items: filtered.slice((current - 1) * PRIZM_PAGE_SIZE, current * PRIZM_PAGE_SIZE), total: filtered.length, page: current, pages };
 }
 export function prizmTitle(item: PrizmItem): string {
-  return item.tipo === "extra" ? `PRIZM EXTRA ${item.nome.toUpperCase()}` : `PRIZM ${item.codigo} ${item.nome.toUpperCase()}`;
+  if (item.tipo !== "extra") return `PRIZM ${item.codigo} ${item.nome.toUpperCase()}`;
+  return PRIZM_EXTRA_CONFIRMADOS.has(item.codigo)
+    ? `PRIZM EXTRA ${item.nome.toUpperCase()}`
+    : `EXTRA STICKER ${item.nome.toUpperCase()}`;
 }

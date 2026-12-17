@@ -28,10 +28,10 @@ test("titulo GOLD CRUMPLE e ligacoes seletor/estoque/programacao", () => {
   assert.equal(mod.goldCrumpleTitle(sco), "GOLD CRUMPLE SCO10 GRANT HANLEY");
   const picker = readFileSync(new URL("../src/components/admin/lot-sticker-picker.tsx", import.meta.url), "utf8");
   assert.match(picker, /searchGoldCrumple/); assert.match(picker, />Gold Crumple</);
-  // Extra: sem recorte agressivo, contain por carta e thumbnail branca com respiro.
+  // Extra: sem recorte agressivo, contain por carta e thumbnail contain na proporcao da carta.
   assert.match(picker, /s\.item\.tipo === "extra" \? img : trimmedCard\(img\)/);
   assert.match(picker, /Math\.min\(r\.w \/ cw, r\.h \/ ch\)/);
-  assert.match(picker, /bg-white object-contain p-1/);
+  assert.match(picker, /aspect-\[300\/419\] w-full rounded object-contain/);
   const stock = readFileSync(new URL("../src/components/admin/stock/stock-view.tsx", import.meta.url), "utf8");
   assert.match(stock, /Catálogo Gold Crumple/);
   assert.match(stock, /programacao\/novo\?catalogo=\$\{row\.codigo\}&formato=\$\{catalogFormato\}/);
