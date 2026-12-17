@@ -4,7 +4,7 @@ import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
 import { ArrowRight, AtSign, Layers, QrCode, Truck } from "lucide-react";
-import { AppPreviewTabs, LandingMobileMenu, StickyGroupCta, WhatsAppGlyph } from "@/components/marketing/landing-interactions";
+import { AppPreviewTabs, HeroVideo, LandingMobileMenu, StickyGroupCta, WhatsAppGlyph } from "@/components/marketing/landing-interactions";
 import { LANDING_FAQ, LANDING_GROUP_URL, LANDING_INSTAGRAM_URL, LANDING_STEPS } from "@/lib/landing-content";
 import "@/components/marketing/landing.css";
 import {LandingLiveCatalog} from "@/components/marketing/landing-live";
@@ -63,10 +63,7 @@ export default function LandingPage() {
           <p className={s.heroText}>Entre no grupo do WhatsApp para ver os próximos lotes de Legends, Prizm e Gold Crumple, conferir os horários e dar seu lance.</p>
           <div className={s.heroActions}><a href={LANDING_GROUP_URL} target="_blank" rel="noopener noreferrer" className={s.button} data-primary-group-cta="hero"><WhatsAppGlyph />Entrar no grupo<ArrowRight aria-hidden="true" /></a></div>
         </div>
-        <figure className="landing-heroLot">
-          <Image src="/landing/arremates/lote-legends-prizm-crumple.webp" alt="Prizm do Messi, Gold Crumple do Cristiano Ronaldo e figurinhas Legends, incluindo Vini Jr." width={1600} height={1250} sizes="(max-width: 767px) calc(100vw - 40px), (max-width: 1248px) 44vw, 540px" loading="eager" fetchPriority="high" />
-          <figcaption>Legends, Prizm e Gold Crumple</figcaption>
-        </figure>
+        <HeroVideo />
       </div></section>
 
       <section id="arremates" className={s.section} aria-labelledby="arremates-title"><div className={s.container}>
