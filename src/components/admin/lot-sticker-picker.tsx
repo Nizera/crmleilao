@@ -10,15 +10,19 @@ import {
   suggestedLotTitle, type StickerRarity, type StickerSelection,
 } from "@/lib/lot-sticker-image";
 import { prizmTitle, searchPrizm, type PrizmItem } from "@/lib/prizm-catalog";
+import { goldCrumpleTitle, searchGoldCrumple, type GoldCrumpleItem } from "@/lib/gold-crumple-catalog";
 
-type Pick = ({ source: "legends" } & StickerSelection) | { source: "prizm"; item: PrizmItem };
-const pickKey = (s: Pick) => s.source === "legends" ? `legends:${s.player}:${s.rarity}` : `prizm:${s.item.codigo}`;
+type Pick = ({ source: "legends" } & StickerSelection)
+  | { source: "prizm"; item: PrizmItem }
+  | { source: "gold"; item: GoldCrumpleItem };
+const pickKey = (s: Pick) => s.source === "legends" ? `legends:${s.player}:${s.rarity}` : `${s.source}:${s.item.codigo}`;
 const pickImage = (s: Pick) => s.source === "legends" ? envelopeImage(s.player, s.rarity) : (s.item.imagem ?? undefined);
 function mixedTitle(selection: Pick[]): string {
   if (selection.every(s => s.source === "legends"))
     return suggestedLotTitle(selection as StickerSelection[]);
   return selection.map(s => s.source === "legends"
-    ? suggestedLotTitle([s]) : prizmTitle(s.item)).join(", ");
+    ? suggestedLotTitle([s])
+    : s.source === "gold" ? goldCrumpleTitle(s.item) : prizmTitle(s.item)).join(", ");
 }
 
 const SIZE = 1080;
@@ -97,12 +101,18 @@ async function drawArenaDourada(canvas: HTMLCanvasElement, selection: Pick[]) {
   ctx.strokeStyle = "rgb(255,214,92)"; ctx.lineWidth = 5;
   ctx.beginPath(); ctx.moveTo(470, 228); ctx.lineTo(610, 228); ctx.stroke();
   // Cartas em linhas de até 4, última linha centralizada.
+  // Extra Sticker entra sem o recorte agressivo do trimmedCard (a foto real
+  // tem proporções próprias e o corte comia as bordas da figurinha).
   const cards = await Promise.all(selection.map(async s => {
     const url = pickImage(s);
     if (!url) throw new Error("Figurinha sem foto no catálogo.");
-    return trimmedCard(await loadImage(url));
+    const img = await loadImage(url);
+    return s.source === "prizm" && s.item.tipo === "extra" ? img : trimmedCard(img);
   }));
-  const aspect = cards[0] ? cards[0].width / cards[0].height : 0.72;
+  const cardSize = (c: HTMLCanvasElement | HTMLImageElement) =>
+    c instanceof HTMLImageElement ? { w: c.naturalWidth, h: c.naturalHeight } : { w: c.width, h: c.height };
+  const aspects = cards.map(c => { const { w, h } = cardSize(c); return h ? w / h : 0.72; }).sort((a, b) => a - b);
+  const aspect = aspects.length ? aspects[Math.floor(aspects.length / 2)] : 0.72;
   const rects = stickerCardRects(selection.length, aspect);
   rects.forEach((r, i) => {
     const radius = Math.max(10, r.w * 0.045);
@@ -113,7 +123,13 @@ async function drawArenaDourada(canvas: HTMLCanvasElement, selection: Pick[]) {
     ctx.restore();
     ctx.save();
     roundedPath(ctx, r.x, r.y, r.w, r.h, radius); ctx.clip();
-    ctx.drawImage(cards[i], r.x, r.y, r.w, r.h);
+    // Contain por carta, centralizado: nunca estica/corta proporções
+    // diferentes (base 0,715 × Extra 0,855/0,650); sobra vira borda branca.
+    ctx.fillStyle = "#fff"; ctx.fillRect(r.x, r.y, r.w, r.h);
+    const { w: cw, h: ch } = cardSize(cards[i]);
+    const scale = Math.min(r.w / cw, r.h / ch);
+    const dw = cw * scale, dh = ch * scale;
+    ctx.drawImage(cards[i], r.x + (r.w - dw) / 2, r.y + (r.h - dh) / 2, dw, dh);
     ctx.restore();
     ctx.strokeStyle = `rgba(${GOLD},0.82)`; ctx.lineWidth = 3;
     roundedPath(ctx, r.x - 2, r.y - 2, r.w + 3, r.h + 3, radius + 2); ctx.stroke();
@@ -125,11 +141,13 @@ export function LotStickerPicker({ onUse, onClose }: {
   onClose: () => void;
 }) {
   const [selection, setSelection] = useState<Pick[]>([]);
-  const [tab, setTab] = useState<"legends" | "prizm">("legends");
-  const [prizmQuery, setPrizmQuery] = useState("");
+  const [tab, setTab] = useState<"legends" | "prizm" | "gold">("legends");
+  const [catalogQuery, setCatalogQuery] = useState("");
   const [prizmTipo, setPrizmTipo] = useState<"todas" | "base" | "extra">("todas");
-  const [prizmPage, setPrizmPage] = useState(1);
-  const prizm = searchPrizm(prizmQuery, prizmTipo, prizmPage);
+  const [catalogPage, setCatalogPage] = useState(1);
+  const prizm = searchPrizm(catalogQuery, prizmTipo, catalogPage);
+  const gold = searchGoldCrumple(catalogQuery, catalogPage);
+  const catalogPageData = tab === "gold" ? gold : prizm;
   const [query, setQuery] = useState("");
   const [rarityFilter, setRarityFilter] = useState<StickerRarity | "todas">("todas");
   const [error, setError] = useState("");
@@ -184,44 +202,48 @@ export function LotStickerPicker({ onUse, onClose }: {
       <div className="grid content-start gap-3">
         <div className="flex gap-2" role="tablist" aria-label="Catálogo">
           <Button size="sm" variant={tab === "legends" ? "default" : "outline"} onClick={() => setTab("legends")}>Legends</Button>
-          <Button size="sm" variant={tab === "prizm" ? "default" : "outline"} onClick={() => setTab("prizm")}>Prizm</Button>
+          <Button size="sm" variant={tab === "prizm" ? "default" : "outline"} onClick={() => { setTab("prizm"); setCatalogPage(1); }}>Prizm</Button>
+          <Button size="sm" variant={tab === "gold" ? "default" : "outline"} onClick={() => { setTab("gold"); setCatalogPage(1); }}>Gold Crumple</Button>
         </div>
-        {tab === "prizm" ? <>
+        {tab !== "legends" ? <>
         <div className="flex flex-wrap items-center gap-2">
           <label className="relative min-w-48 flex-1">
             <Search className="pointer-events-none absolute left-2.5 top-2.5 size-4 text-muted-foreground" />
-            <Input aria-label="Buscar Prizm por código, nome ou seleção" placeholder="Código, nome ou seleção… ex.: SCO10"
-              value={prizmQuery} onChange={e => { setPrizmQuery(e.target.value); setPrizmPage(1); }} className="pl-9" />
+            <Input aria-label={tab === "gold" ? "Buscar Gold Crumple por código, nome ou seleção" : "Buscar Prizm por código, nome ou seleção"} placeholder="Código, nome ou seleção… ex.: SCO10"
+              value={catalogQuery} onChange={e => { setCatalogQuery(e.target.value); setCatalogPage(1); }} className="pl-9" />
           </label>
-          {([["todas", "Todas"], ["base", "Base 980"], ["extra", "Extra 20"]] as const).map(([k, label]) =>
+          {tab === "prizm" && ([["todas", "Todas"], ["base", "Base 980"], ["extra", "Extra 20"]] as const).map(([k, label]) =>
             <Button key={k} size="sm" variant={prizmTipo === k ? "default" : "outline"}
-              onClick={() => { setPrizmTipo(k); setPrizmPage(1); }}>{label}</Button>)}
+              onClick={() => { setPrizmTipo(k); setCatalogPage(1); }}>{label}</Button>)}
         </div>
         <p className="text-xs text-muted-foreground">
-          {prizm.total} itens · página {prizm.page}/{prizm.pages}. Seleções em render oficial Prizm Silver; intro e Extra com a melhor imagem disponível.
+          {catalogPageData.total} itens · página {catalogPageData.page}/{catalogPageData.pages}.{" "}
+          {tab === "gold"
+            ? "Gold Crumple: as 980 base no acabamento dourado amassado."
+            : "Seleções em render oficial Prizm Silver; intro e Extra com a melhor imagem disponível."}
         </p>
         <div className="grid max-h-96 grid-cols-4 gap-2 overflow-y-auto pr-1 sm:grid-cols-5">
-          {prizm.items.map(item => {
-            const order = orderOf(`prizm:${item.codigo}`);
+          {catalogPageData.items.map(item => {
+            const order = orderOf(`${tab}:${item.codigo}`);
             return <button key={item.codigo} type="button" disabled={!item.imagem}
               aria-pressed={order >= 0}
-              aria-label={`${prizmTitle(item)}${item.imagem ? "" : ", sem foto ainda"}`}
-              onClick={() => toggle({ source: "prizm", item })}
+              aria-label={`${tab === "gold" ? goldCrumpleTitle(item as GoldCrumpleItem) : prizmTitle(item as PrizmItem)}${item.imagem ? "" : ", sem foto ainda"}`}
+              onClick={() => toggle(tab === "gold" ? { source: "gold", item: item as GoldCrumpleItem } : { source: "prizm", item: item as PrizmItem })}
               className={`relative grid gap-1 rounded-lg border p-1.5 text-left transition disabled:opacity-60 ${order >= 0 ? "border-amber-500 ring-2 ring-amber-500/40" : "hover:border-amber-500/60"}`}>
               {item.imagem
-                ? <Image unoptimized width={120} height={160} loading="lazy" src={item.imagem} alt="" className="h-24 w-full rounded bg-muted object-contain" />
+                ? <Image unoptimized width={120} height={160} loading="lazy" src={item.imagem} alt="" className="h-24 w-full rounded bg-white object-contain p-1" />
                 : <span className="flex h-24 items-center justify-center rounded bg-muted text-[11px] text-muted-foreground">sem foto</span>}
               <span className="truncate text-[11px] font-medium leading-tight">{item.codigo} · {item.nome}</span>
               <span className="text-[11px] leading-tight text-muted-foreground">{item.tipo === "extra" ? "Extra Sticker" : item.selecao}</span>
               {order >= 0 && <span className="absolute right-1 top-1 flex size-6 items-center justify-center rounded-full bg-amber-500 text-xs font-bold text-black">{order + 1}</span>}
             </button>;
           })}
-          {!prizm.items.length && <p className="col-span-full py-8 text-center text-sm text-muted-foreground">Nenhuma Prizm encontrada.</p>}
+          {!catalogPageData.items.length && <p className="col-span-full py-8 text-center text-sm text-muted-foreground">Nenhuma figurinha encontrada.</p>}
         </div>
         <div className="flex items-center justify-between text-sm">
-          <Button size="sm" variant="outline" disabled={prizm.page <= 1} onClick={() => setPrizmPage(prizm.page - 1)}>Anterior</Button>
-          <span className="text-muted-foreground">{prizm.page} / {prizm.pages}</span>
-          <Button size="sm" variant="outline" disabled={prizm.page >= prizm.pages} onClick={() => setPrizmPage(prizm.page + 1)}>Próxima</Button>
+          <Button size="sm" variant="outline" disabled={catalogPageData.page <= 1} onClick={() => setCatalogPage(catalogPageData.page - 1)}>Anterior</Button>
+          <span className="text-muted-foreground">{catalogPageData.page} / {catalogPageData.pages}</span>
+          <Button size="sm" variant="outline" disabled={catalogPageData.page >= catalogPageData.pages} onClick={() => setCatalogPage(catalogPageData.page + 1)}>Próxima</Button>
         </div>
         </> : <>
         <div className="flex flex-wrap items-center gap-2">
