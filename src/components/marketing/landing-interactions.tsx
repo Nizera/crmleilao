@@ -96,75 +96,54 @@ const HERO_VIDEO_POSTER = "https://hpfiuyzdyojnqfkdqyql.supabase.co/storage/v1/o
 
 export function HeroVideo() {
   const videoRef = useRef<HTMLVideoElement>(null);
-  const [loaded, setLoaded] = useState(false);
   const [muted, setMuted] = useState(true);
   const [playing, setPlaying] = useState(false);
 
-  useEffect(() => {
+  const playWithSound = () => {
     const video = videoRef.current;
     if (!video) return;
-    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const saveData = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData;
-    let idle: number | undefined;
-    const observer = new IntersectionObserver(entries => {
-      for (const entry of entries) {
-        if (entry.isIntersecting) {
-          if (!reduceMotion && !saveData) {
-            idle = window.setTimeout(() => setLoaded(true), 350);
-          }
-          if (loaded && !reduceMotion && !saveData) void video.play().catch(() => undefined);
-        } else {
-          video.pause();
-        }
-      }
-    }, { threshold: .35 });
-    observer.observe(video);
-    return () => { observer.disconnect(); if (idle) window.clearTimeout(idle); };
-  }, [loaded]);
-
-  useEffect(() => {
-    const video = videoRef.current;
-    if (!video || !loaded) return;
-    video.muted = true;
-    void video.play().catch(() => undefined);
-  }, [loaded]);
-
-  const toggleSound = () => {
-    const video = videoRef.current;
-    if (!video) return;
-    if (!loaded) setLoaded(true);
-    const nextMuted = !muted;
-    video.muted = nextMuted;
-    setMuted(nextMuted);
-    if (!nextMuted) void video.play().catch(() => undefined);
+    video.muted = false;
+    setMuted(false);
+    void video.play().catch(() => {
+      video.muted = true;
+      setMuted(true);
+      void video.play().catch(() => undefined);
+    });
   };
 
   const togglePlay = () => {
     const video = videoRef.current;
     if (!video) return;
-    if (!loaded) { setLoaded(true); return; }
-    if (video.paused) void video.play().catch(() => undefined);
+    if (video.paused) playWithSound();
     else video.pause();
+  };
+
+  const toggleSound = () => {
+    const video = videoRef.current;
+    if (!video) return;
+    if (muted) playWithSound();
+    else { video.muted = true; setMuted(true); }
   };
 
   return <figure className="landing-heroVideo">
     <div className="landing-heroVideoFrame">
       <video
         ref={videoRef}
-        src={loaded ? HERO_VIDEO_SRC : undefined}
+        src={HERO_VIDEO_SRC}
         poster={HERO_VIDEO_POSTER}
         width={640}
         height={1138}
+        autoPlay
         muted={muted}
         loop
         playsInline
-        preload="none"
+        preload="metadata"
         aria-label="Vídeo de 50 segundos mostrando como funciona o leilão, os lances e a Área do Cliente"
         onPlay={() => setPlaying(true)}
         onPause={() => setPlaying(false)}
         onClick={togglePlay}
       />
-      {!playing && <button type="button" className="landing-heroVideoPlay" onClick={togglePlay} aria-label="Assistir ao vídeo de como funciona o leilão">▶ Assistir</button>}
+      {!playing && <button type="button" className="landing-heroVideoPlay" onClick={playWithSound} aria-label="Assistir ao vídeo de como funciona o leilão">▶ Assistir com som</button>}
       <button type="button" className="landing-heroVideoSound" onClick={toggleSound} aria-pressed={!muted} aria-label={muted ? "Ativar som do vídeo" : "Silenciar vídeo"}>
         {muted ? "🔇 Som" : "🔊 Som"}
       </button>
