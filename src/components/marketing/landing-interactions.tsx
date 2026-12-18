@@ -99,6 +99,16 @@ export function HeroVideo() {
   const [muted, setMuted] = useState(true);
   const [playing, setPlaying] = useState(false);
 
+  // O atributo `muted` do React nem sempre vira a propriedade do elemento,
+  // e sem muted=true o navegador bloqueia o autoplay. Força na montagem.
+  useEffect(() => {
+    const video = videoRef.current;
+    if (video) {
+      video.muted = true;
+      void video.play().catch(() => undefined);
+    }
+  }, []);
+
   const playWithSound = () => {
     const video = videoRef.current;
     if (!video) return;

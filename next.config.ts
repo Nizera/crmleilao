@@ -21,6 +21,10 @@ const csp = [
   `script-src 'self' 'unsafe-inline' https://connect.facebook.net${process.env.NODE_ENV === "development" ? " 'unsafe-eval'" : ""}`,
   "style-src 'self' 'unsafe-inline'",
   `img-src 'self' data: blob: https://www.facebook.com${supabaseOrigin ? ` ${supabaseOrigin}` : ""}`,
+  // `media-src` precisa da origem do Supabase: o vídeo do hero da landing
+  // vem do storage público. Sem ela o `default-src 'self'` bloqueia o
+  // <video> (o poster carrega via img-src, mas o play não faz nada).
+  `media-src 'self' blob:${supabaseOrigin ? ` ${supabaseOrigin}` : ""}`,
   `font-src 'self' data:`,
   // `connect-src` precisa do ViaCEP: o formulário de endereço busca o CEP do
   // cliente no navegador. Sem a origem o lookup falha em silêncio.
