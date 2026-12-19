@@ -325,6 +325,23 @@ export async function listLotsPage(params: {
   };
 }
 
+/** Lotes pelos ids (impressão dos selecionados na tela de Lotes). */
+export async function listLotsByIds(ids: string[]): Promise<Lot[]> {
+  const unique = [...new Set(ids.filter(Boolean))].slice(0, 1000);
+  if (unique.length === 0) return [];
+  const supabase = await createClient();
+  const lots: Lot[] = [];
+  for (let i = 0; i < unique.length; i += 200) {
+    const { data, error } = await supabase
+      .from("lots")
+      .select(lotColumns())
+      .in("id", unique.slice(i, i + 200));
+    if (error) throw new Error(`Falha ao listar lotes: ${error.message}`);
+    lots.push(...((data ?? []) as unknown as Lot[]));
+  }
+  return lots;
+}
+
 export const getLotById = cache(
   async (id: string): Promise<Lot | null> => {
     const supabase = await createClient();
