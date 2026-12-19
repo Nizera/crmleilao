@@ -11,6 +11,7 @@ export function pollOptionCents(startCents:number,incrementCents:number,count:nu
 export const programLotSchema = z.object({
   id: z.uuid(), title: z.string().trim().min(1,"Informe o título.").max(160,"O título deve ter até 160 caracteres."), description: z.string().max(1200,"A descrição deve ter até 1.200 caracteres.").default(""),
   imagePath: z.string().regex(/^programming\/[\w-]+\/[\w.-]+$/).nullable().default(null),
+  imagePaths: z.array(z.string().regex(/^programming\/[\w-]+\/[\w.-]+$/)).max(10,"Use até 10 fotos por lote.").default([]),
   startCents: cents, incrementCents: cents, buyNowCents: cents.nullable().default(null),
   optionCents: z.array(cents).min(2,"A enquete precisa de 2 a 12 opções.").max(12,"A enquete precisa de 2 a 12 opções.").nullable().optional().default(null),
   engineLotId: z.string().regex(/^[\w-]{1,64}$/).optional(),
@@ -50,7 +51,7 @@ export const programSchema = z.object({
 export type ProgramInput = z.infer<typeof programSchema>;
 export function programValidationMessage(issues:{path:PropertyKey[];message:string}[]){
  const issue=issues[0];if(!issue)return "Confira os dados da programação.";
- const field=issue.path.at(-1);const labels:Record<string,string>={title:"título",startCents:"valor inicial",incrementCents:"incremento",buyNowCents:"lance imediato",imagePath:"foto",description:"descrição",optionCents:"opções da enquete"};
+ const field=issue.path.at(-1);const labels:Record<string,string>={title:"título",startCents:"valor inicial",incrementCents:"incremento",buyNowCents:"lance imediato",imagePath:"foto",imagePaths:"fotos",description:"descrição",optionCents:"opções da enquete"};
  if(issue.path[0]==="lots"&&typeof issue.path[1]==="number"){
   const prefix=`Lote ${String(issue.path[1]+1).padStart(2,"0")}`;
   if(field==="title")return `${prefix}: informe o título (até 160 caracteres).`;
@@ -66,7 +67,7 @@ export function programValidationMessage(issues:{path:PropertyKey[];message:stri
 }
 export type ProgramLotInput = z.infer<typeof programLotSchema>;
 export type ProgramLot = {
- id:string;position:number;title:string;description:string;image_path:string|null;final_image_path?:string|null;display_image_path?:string|null;
+ id:string;position:number;title:string;description:string;image_path:string|null;image_paths?:string[]|null;final_image_path?:string|null;display_image_path?:string|null;
  start_cents:number;increment_cents:number;buy_now_cents:number|null;option_cents:number[]|null;execution_status:string;
  opened_at:string|null;cutoff:string|null;closed_at:string|null;close_reason:string|null;leader_cents:number|null;
  crm_lot_id:string|null;sync_status:string;updated_at:string;poll_issues?:number;leader_label?:string|null;

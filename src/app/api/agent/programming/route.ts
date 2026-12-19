@@ -16,7 +16,7 @@ export async function GET(request:Request){
  if(error)return Response.json({error:"Fila indisponível."},{status:503});
  const row=data[0];if(!row)return Response.json({command:null},{headers:{"Cache-Control":"no-store"}});
  const manifest=row.manifest;
- if(Array.isArray(manifest.lots))manifest.lots=manifest.lots.map((l:Record<string,unknown>)=>({...l,imageUrl:lotImageUrl(String(l.imagePath))}));
+ if(Array.isArray(manifest.lots))manifest.lots=manifest.lots.map((l:Record<string,unknown>)=>{const paths=Array.isArray(l.imagePaths)&&l.imagePaths.length?l.imagePaths.map(String):[String(l.imagePath)];return {...l,imagePaths:paths,imagePath:paths[0],imageUrl:lotImageUrl(paths[0]),imageUrls:paths.map(path=>lotImageUrl(path))};});
  return Response.json({command:{id:row.id,kind:row.kind,manifest}},{headers:{"Cache-Control":"no-store"}});
 }
 export async function POST(request:Request){

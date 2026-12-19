@@ -10,8 +10,9 @@ export function programScope() {
 }
 export async function programInitialDate(){return new Date(Date.now()+10*60000).toISOString();}
 export async function saveProgram(input:ProgramInput,actor:string,source:"crm"|"whatsapp"="crm",externalId?:string) {
- const p=programSchema.parse(input);
- if(p.publish&&(Date.parse(p.startsAt)<=Date.now()||!p.lots.length||p.lots.some(l=>!l.imagePath)))throw new Error("Confira o horário futuro e a foto de cada lote.");
+ const parsed=programSchema.parse(input);
+ const p={...parsed,lots:parsed.lots.map(l=>{const imagePaths=[...new Set([...(l.imagePath?[l.imagePath]:[]),...l.imagePaths])].slice(0,10);return {...l,imagePath:imagePaths[0]??null,imagePaths};})};
+ if(p.publish&&(Date.parse(p.startsAt)<=Date.now()||!p.lots.length||p.lots.some(l=>!l.imagePaths.length)))throw new Error("Confira o horário futuro e a foto de cada lote.");
  const {data,error}=await createAdminClient().rpc("save_auction_program",{
   p_id:p.id,p_revision:p.revision,p_header:{title:p.title,startsAt:p.startsAt,modality:p.modality,endsAt:p.endsAt,...programScope(),source,externalId},
   p_lots:p.lots,p_publish:p.publish,p_actor:actor,
@@ -22,7 +23,7 @@ export async function saveProgram(input:ProgramInput,actor:string,source:"crm"|"
 export async function loadPrograms(id?:string,live=false) {
  const db=createAdminClient();
  const lotFields=!id?"id,position,title,leader_cents,execution_status,sync_status,updated_at":live?
-  "id,position,title,image_path,final_image_path,start_cents,increment_cents,buy_now_cents,option_cents,execution_status,opened_at,cutoff,closed_at,close_reason,leader_cents,crm_lot_id,sync_status,updated_at,poll_issues,leader_label":"*";
+  "id,position,title,image_path,image_paths,final_image_path,start_cents,increment_cents,buy_now_cents,option_cents,execution_status,opened_at,cutoff,closed_at,close_reason,leader_cents,crm_lot_id,sync_status,updated_at,poll_issues,leader_label":"*";
  let query=db.from("auction_programs").select(`*,auction_program_lots(${lotFields})`).order("created_at",{ascending:false}).limit(20);
  if(id)query=query.eq("id",id);
  const [programs,heartbeat]=await Promise.all([query,db.from("auction_agent_heartbeat").select("last_seen,paused").eq("instance",programScope().instance).maybeSingle()]);
@@ -83,7 +84,7 @@ export async function cleanupProgramImages() {
    const refs=await db.from("lots").select("id").contains("images",[path]).limit(1);
    if(refs.error||refs.data.length)continue;
    const result=await db.storage.from("lot-images").remove([path]);if(result.error)continue;
-   const cleared=await db.from("auction_program_lots").update({image_path:null,image_cleaned_at:new Date().toISOString()}).eq("program_id",p.id).eq("image_path",path);
+   const cleared=await db.from("auction_program_lots").update({image_path:null,image_paths:[],image_cleaned_at:new Date().toISOString()}).eq("program_id",p.id).contains("image_paths",[path]);
    if(cleared.error)continue;
    await db.from("auction_program_images").update({cleaned_at:new Date().toISOString()}).eq("path",path);
    removed++;

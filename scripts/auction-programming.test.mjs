@@ -149,7 +149,7 @@ test('foto do lote aceita colar imagem com Ctrl+V no mesmo fluxo de upload',asyn
  const form=await readFile('src/components/admin/auction-program-form.tsx','utf8');
  assert.match(form,/onPaste=\{e=>pastePhoto\(l\.id,e\)\}/);
  assert.match(form,/clipboardData\.items/);
- assert.match(form,/void attach\(lotId,file\)/);
+ assert.match(form,/void attach\(lotId,list\)/);assert.match(form,/multiple/);assert.match(form,/imagePaths/);
  assert.match(form,/Ctrl/);
 });
 test('pausar/retomar é idempotente, confirma no ack e erro volta ao estado anterior',async()=>{
@@ -278,7 +278,7 @@ test('formulário da enquete tem imediato configurável na última opção',asyn
 });
 test('padrão da enquete é incremento de R$ 10 com 5 opções',async()=>{
  const form=await readFile('src/components/admin/auction-program-form.tsx','utf8');
- assert.match(form,/incrementCents:modality===\"poll\"?POLL_DEFAULT_INCREMENT_CENTS/);
+ assert.match(form,/incrementCents:modality===\"poll\"\?POLL_DEFAULT_INCREMENT_CENTS/);
  assert.match(form,/pollOptionCents\(500,POLL_DEFAULT_INCREMENT_CENTS,POLL_DEFAULT_OPTION_COUNT\)/);
  assert.match(form,/incrementCents:POLL_DEFAULT_INCREMENT_CENTS,optionCents:pollOptionCents\(l\.startCents\|\|100,POLL_DEFAULT_INCREMENT_CENTS,POLL_DEFAULT_OPTION_COUNT\)/);
  assert.doesNotMatch(form,/optionCents\?\.length\?\?6|pollOptionCents\([^)]*,6\)/);
@@ -322,5 +322,29 @@ test('update_lot altera lote na fila, recusa lote aberto e ack com erro restaura
  const permissions=(await db.query(`select has_function_privilege('authenticated','update_auction_program_lot(uuid,uuid,jsonb,text)','execute') client,
  has_function_privilege('service_role','update_auction_program_lot(uuid,uuid,jsonb,text)','execute') service`)).rows[0];
  assert.deepEqual(permissions,{client:false,service:true});
+ }finally{await db.close();}
+});
+
+test('lote com múltiplas fotos salva na ordem e manifesto leva todas',async()=>{
+ const db=new PGlite();try{
+ await db.exec(`create role anon;create role authenticated;create role service_role;
+ create function is_admin() returns boolean language sql as $$select false$$;
+ create table lots(id uuid primary key default gen_random_uuid());`);
+ await db.exec(await readFile(migration,'utf8'));
+ await db.exec(await readFile('supabase/migrations/20261212160000_auction_programming_poll.sql','utf8'));
+ await db.exec(await readFile('supabase/migrations/20261219150000_lote_multiplas_fotos.sql','utf8'));
+ const id='99999999-9999-4999-8999-999999999999';
+ const header={title:'Teste',startsAt:'2099-12-04T20:00:00Z',instance:'test',groupJid:'fotos@g.us',source:'crm',modality:'poll',endsAt:'2099-12-06T20:00:00Z'};
+ const save=async(rev,lots,publish=false)=>(await db.query('select save_auction_program($1,$2,$3::jsonb,$4::jsonb,$5,$6) result',[id,rev,JSON.stringify(header),JSON.stringify(lots),publish,'admin'])).rows[0].result;
+ const lot={id:'88888888-8888-4888-8888-888888888888',title:'Lote fotos',startCents:500,incrementCents:500,buyNowCents:null,optionCents:[500,1000],imagePath:null,imagePaths:[]};
+ await save(0,[lot]);
+ const paths=[`programming/${id}/a.jpg`,`programming/${id}/b.jpg`,`programming/${id}/c.jpg`];
+ for(const path of paths)await db.query('insert into auction_program_images(path,program_id)values($1,$2)',[path,id]);
+ await save(1,[{...lot,imagePath:paths[0],imagePaths:[paths[1],paths[0],paths[1],paths[2]]}],true);
+ const row=(await db.query('select image_path,image_paths from auction_program_lots where program_id=$1',[id])).rows[0];
+ assert.equal(row.image_path,paths[1]);assert.deepEqual(row.image_paths,[paths[1],paths[0],paths[2]]);
+ const manifest=(await db.query("select manifest from auction_program_commands where program_id=$1 and kind='publish'",[id])).rows[0].manifest;
+ assert.deepEqual(manifest.lots[0].imagePaths,[paths[1],paths[0],paths[2]]);
+ assert.equal(manifest.lots[0].imagePath,paths[1]);
  }finally{await db.close();}
 });
