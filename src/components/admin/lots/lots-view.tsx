@@ -19,6 +19,7 @@ import {
   Images,
   RotateCcw,
   Download,
+  Printer,
   Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -146,6 +147,25 @@ export function LotsView({
   const toggleReportLot=(lot:Lot,checked:boolean)=>{
     if(checked && reportIds.length>=200){toast.error("Selecione até 200 lotes por operação.");return;}
     setReportSelection(previous=>{const next={...previous};if(checked)next[lot.id]={customerId:lot.customer_id,name:lot.customer?.name||"Cliente",status:lot.status};else delete next[lot.id];return next;});
+  };
+  const visibleSelectable=lots.filter(lot=>lot.customer_id);
+  const allVisibleSelected=visibleSelectable.length>0&&visibleSelectable.every(lot=>reportSelection[lot.id]);
+  const toggleVisibleSelection=()=>{
+    if(allVisibleSelected){
+      setReportSelection(previous=>{const next={...previous};for(const lot of visibleSelectable)delete next[lot.id];return next;});
+      return;
+    }
+    let capped=false;
+    setReportSelection(previous=>{
+      const next={...previous};
+      for(const lot of visibleSelectable){
+        if(next[lot.id])continue;
+        if(Object.keys(next).length>=200){capped=true;break;}
+        next[lot.id]={customerId:lot.customer_id,name:lot.customer?.name||"Cliente",status:lot.status};
+      }
+      return next;
+    });
+    if(capped)toast.info("Seleção limitada a 200 lotes por operação.");
   };
   const selectCancelledOnPage=()=>{
     const cancelled=lots.filter(lot=>lot.status==="cancelled"&&lot.customer_id);
@@ -327,10 +347,38 @@ export function LotsView({
               : `${total} ${total === 1 ? "lote encontrado" : "lotes encontrados"}${dateFrom ? " no período selecionado" : ""}.`}
           </p>
         </div>
-        <Button onClick={openNew}>
-          <Plus />
-          Novo lote
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            asChild
+            variant="outline"
+            title="Imprime todos os lotes do filtro aplicado, agrupados por cliente"
+          >
+            <Link
+              href={`/admin/lotes/imprimir${(() => {
+                const params = new URLSearchParams();
+                if (q.trim()) params.set("q", q.trim());
+                if (status !== ALL) params.set("status", status);
+                if (dateFrom) params.set("from", dateFrom);
+                if (dateTo) params.set("to", dateTo);
+                if (shippingDate) params.set("shipping", shippingDate);
+                if (withVoucher) params.set("voucher", "1");
+                const search = params.toString();
+                return search ? `?${search}` : "";
+              })()}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-disabled={total === 0 || Boolean(filterError)}
+              className={total === 0 || filterError ? "pointer-events-none opacity-50" : undefined}
+            >
+              <Printer />
+              Imprimir tudo{total > 0 ? ` (${total})` : ""}
+            </Link>
+          </Button>
+          <Button onClick={openNew}>
+            <Plus />
+            Novo lote
+          </Button>
+        </div>
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
@@ -442,11 +490,15 @@ export function LotsView({
 
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/20 p-3">
         <div className="min-w-0 text-sm">
-          {reportIds.length ? <><p className="break-words font-medium">{reportCustomers.size===1?reportCustomer?.name:`${reportCustomers.size} clientes`} · {reportIds.length} lote(s) selecionado(s)</p><p className="text-xs text-muted-foreground">Selecione apenas cancelados para recuperar em massa (pode ser de vários clientes), ou lotes ativos de um mesmo cliente para gerar o PDF.</p></> : <p className="text-muted-foreground">Selecione lotes cancelados para recuperar em massa, ou lotes de um mesmo cliente para baixar o PDF.</p>}
+          {reportIds.length ? <><p className="break-words font-medium">{reportCustomers.size===1?reportCustomer?.name:`${reportCustomers.size} clientes`} · {reportIds.length} lote(s) selecionado(s)</p><p className="text-xs text-muted-foreground">Imprima os selecionados agrupados por cliente, recupere cancelados em massa, ou baixe o PDF de um mesmo cliente.</p></> : <p className="text-muted-foreground">Selecione os lotes visíveis para imprimir só os selecionados, ou marque cancelados para recuperar em massa.</p>}
         </div>
         <div className="flex flex-wrap gap-2">
           {reportIds.length>0 && <Button type="button" variant="ghost" disabled={downloadingReport||pending} onClick={()=>setReportSelection({})}>Limpar seleção</Button>}
+          <Button type="button" variant="outline" disabled={pending||downloadingReport||visibleSelectable.length===0} onClick={toggleVisibleSelection}>{allVisibleSelected?"Desmarcar lotes visíveis":"Selecionar lotes visíveis"}</Button>
           <Button type="button" variant="outline" disabled={pending||downloadingReport} onClick={selectCancelledOnPage}>Selecionar cancelados da página</Button>
+          <Button asChild variant="outline" title="Imprime só os lotes selecionados, agrupados por cliente">
+            <Link href={`/admin/lotes/imprimir?ids=${reportIds.join(",")}`} target="_blank" rel="noopener noreferrer" aria-disabled={reportIds.length===0} className={reportIds.length===0?"pointer-events-none opacity-50":undefined}><Printer />Imprimir selecionados{reportIds.length>0?` (${reportIds.length})`:""}</Link>
+          </Button>
           <Button type="button" variant="outline" disabled={!allCancelled||pending||downloadingReport} onClick={recoverSelected}><RotateCcw />{pending?"Recuperando…":"Recuperar selecionados"}</Button>
           <Button type="button" variant="outline" disabled={!reportIds.length||reportCustomers.size!==1||downloadingReport||pending||hasCancelled} onClick={downloadReport}><Download />{downloadingReport?"Gerando PDF…":"Baixar relatório"}</Button>
         </div>
