@@ -10,8 +10,8 @@ export function pollOptionCents(startCents:number,incrementCents:number,count:nu
 }
 export const programLotSchema = z.object({
   id: z.uuid(), title: z.string().trim().min(1,"Informe o título.").max(160,"O título deve ter até 160 caracteres."), description: z.string().max(1200,"A descrição deve ter até 1.200 caracteres.").default(""),
-  imagePath: z.string().regex(/^programming\/[\w-]+\/[\w.-]+$/).nullable().default(null),
-  imagePaths: z.array(z.string().regex(/^programming\/[\w-]+\/[\w.-]+$/)).max(10,"Use até 10 fotos por lote.").default([]),
+  imagePath: z.string().regex(/^(programming|agent)\/[\w-]+\/[\w.-]+$/).nullable().default(null),
+  imagePaths: z.array(z.string().regex(/^(programming|agent)\/[\w-]+\/[\w.-]+$/)).max(10,"Use até 10 fotos por lote.").default([]),
   startCents: cents, incrementCents: cents, buyNowCents: cents.nullable().default(null),
   optionCents: z.array(cents).min(2,"A enquete precisa de 2 a 12 opções.").max(12,"A enquete precisa de 2 a 12 opções.").nullable().optional().default(null),
   engineLotId: z.string().regex(/^[\w-]{1,64}$/).optional(),
@@ -24,7 +24,7 @@ export const programSchema = z.object({
   id:z.uuid(), revision:z.number().int().nonnegative(), title:z.string().trim().min(1,"Informe o nome do leilão.").max(160,"O nome deve ter até 160 caracteres."),
   startsAt:z.iso.datetime({offset:true}), modality:z.enum(["text","poll"],"Escolha a modalidade: texto ou enquete.").default("text"),
   endsAt:z.iso.datetime({offset:true}).nullable().optional().default(null),
-  lots:z.array(programLotSchema).max(100), publish:z.boolean(),
+  lots:z.array(programLotSchema).max(200), publish:z.boolean(),
 }).strict().superRefine((p,ctx) => {
   const starts=Date.parse(p.startsAt);
   if(p.modality==="poll"){
