@@ -13,6 +13,7 @@ import {
   type ShipmentContext,
 } from "@/app/actions/shipments";
 import { Button } from "@/components/ui/button";
+import { ProgressButton } from "@/components/shared/progress-button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import {
@@ -684,18 +685,16 @@ function ShipmentForm({
               <Button type="button" variant="outline" onClick={() => setStep("form")}>
                 Voltar
               </Button>
-              <Button
+              <ProgressButton
                 type="button"
-                disabled={pending || serviceId == null}
+                pending={pending}
+                pendingLabel={picked.size > 0 ? `Emitindo etiqueta · ${picked.size} ${picked.size === 1 ? "lote" : "lotes"}…` : "Emitindo etiqueta…"}
+                disabled={serviceId == null}
                 onClick={emit}
               >
-                {pending ? (
-                  "Emitindo…"
-                ) : (
-                  <Plus />
-                )}
+                <Plus />
                 Emitir etiqueta
-              </Button>
+              </ProgressButton>
             </div>
           )}
         </div>
