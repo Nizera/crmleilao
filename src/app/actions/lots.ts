@@ -262,6 +262,25 @@ export async function saveLot(
       code = data.code;
     }
 
+    // Percentual explícito do desconto: gravação separada e tolerante.
+    // Enquanto a migration 20261220091200 não for aplicada, a coluna não
+    // existe e o lote salva normalmente sem o percentual (o selo na tela
+    // deriva do desconto total). Nenhum cálculo financeiro muda aqui.
+    {
+      const { error: percentError } = await supabase
+        .from("lots")
+        .update({ discount_percent: price.percentage > 0 ? price.percentage : null })
+        .eq("id", lotId);
+      if (
+        percentError &&
+        percentError.code !== "42703" &&
+        percentError.code !== "PGRST204" &&
+        !percentError.message.includes("discount_percent")
+      ) {
+        console.error("[lots] percentual de desconto:", percentError.message);
+      }
+    }
+
     // Baixa (ou devolução) de estoque: diff atômico no banco.
     const { error: stockError } = await supabase.rpc("reconcile_lot_items", {
       p_lot_id: lotId,

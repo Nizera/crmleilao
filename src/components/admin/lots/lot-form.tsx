@@ -1,5 +1,5 @@
 "use client";
-import { lotPricing } from "@/lib/lot-pricing";
+import { lotPricing, lotDiscountDefaults } from "@/lib/lot-pricing";
 import { LotPrice } from "@/components/shared/lot-price";
 import { LotVoucherField } from "@/components/admin/lots/lot-voucher-field";
 
@@ -157,8 +157,8 @@ function LotForm({
       title: lot?.title ?? "",
       description: lot?.description ?? "",
       arremate_value: lot ? String((Math.round(Number(lot.arremate_value)*100)+Math.round(Number(lot.discount_amount??0)*100))/100) : "",
-      discount_percentage: "",
-      discount_amount: lot ? String(Math.max(0,Number(lot.discount_amount??0)-Number(lot.voucher_amount??0))) : "",
+      discount_percentage: lot ? lotDiscountDefaults(lot).percentage : "",
+      discount_amount: lot ? lotDiscountDefaults(lot).manual : "",
       auction_voucher_id: lot?.auction_voucher_id ?? "",
       voucher_amount: lot?.voucher_amount ? String(lot.voucher_amount) : "",
       auction_date: lot?.auction_date ?? todayISO(),
@@ -493,7 +493,7 @@ function LotForm({
           <FieldDescription>Opcional. O desconto será abatido do valor do lote; o frete continua separado.</FieldDescription>
           <FieldError>{errors.discount_amount?.message}</FieldError>
         </Field>
-        {pricePreview && <div className="rounded-lg border bg-muted/30 p-3 text-sm"><p className="mb-1 text-xs text-muted-foreground">Valor final do lote, sem frete</p><p className="font-bold"><LotPrice value={pricePreview.total} discount={pricePreview.discount} voucher={pricePreview.voucher} /></p></div>}
+        {pricePreview && <div className="rounded-lg border bg-muted/30 p-3 text-sm"><p className="mb-1 text-xs text-muted-foreground">Valor final do lote, sem frete</p><p className="font-bold"><LotPrice value={pricePreview.total} discount={pricePreview.discount} discountPercent={pricePreview.percentage || null} voucher={pricePreview.voucher} /></p></div>}
 
         <div className="grid gap-4 sm:grid-cols-2">
           <Field data-invalid={!!errors.auction_date}>

@@ -35,6 +35,8 @@ export type LotRow = {
   images: string[];
   arremate_value: number;
   discount_amount?: number;
+  /** Percentual explícito gravado (migration 20261220091200); ausente/null em lotes antigos. */
+  discount_percent?: number | string | null;
   auction_voucher_id?: string | null;
   voucher_amount?: number;
   moved_at?:string|null;

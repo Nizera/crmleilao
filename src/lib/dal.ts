@@ -352,7 +352,19 @@ export const getLotById = cache(
       .maybeSingle();
 
     if (error) throw new Error(`Falha ao carregar lote: ${error.message}`);
-    return (data as unknown as Lot) ?? null;
+    if (!data) return null;
+    // Percentual explícito em consulta separada e tolerante: antes da
+    // migration 20261220091200 a coluna não existe e o detalhe abre sem
+    // ela (formulário e selo derivam do desconto total).
+    const percent = await supabase
+      .from("lots")
+      .select("discount_percent")
+      .eq("id", id)
+      .maybeSingle();
+    return {
+      ...(data as unknown as Lot),
+      discount_percent: percent.error ? null : percent.data?.discount_percent ?? null,
+    };
   },
 );
 

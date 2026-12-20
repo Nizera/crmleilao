@@ -1,6 +1,7 @@
 import type {PDFFont,PDFPage} from "pdf-lib";
+import {discountPercentLabel} from "@/lib/lot-pricing";
 
-export type CustomerPdfLot={id:string;code:string;title:string;description:string|null;auction_date:string;arremate_value:number;discount_amount?:number;status:string;customer_id:string};
+export type CustomerPdfLot={id:string;code:string;title:string;description:string|null;auction_date:string;arremate_value:number;discount_amount?:number;discount_percent?:number|string|null;status:string;customer_id:string};
 export const MAX_CUSTOMER_PDF_LOTS=200;
 export function validateCustomerPdfLots(lots:CustomerPdfLot[]):string{
   if(!lots.length || lots.length>MAX_CUSTOMER_PDF_LOTS)throw new Error("Selecione de 1 a 200 lotes.");
@@ -54,7 +55,7 @@ export async function createCustomerLotsPdf(name:string,lots:CustomerPdfLot[],is
     const description=lot.description?.trim();
     const content=description&&description!==lot.title?`${lot.title} - ${description}`:lot.title;
     const lines=wrap(content,normal,9,215);
-    if((lot.discount_amount??0)>0)lines.push(...wrap(`Desconto aplicado: ${money(Math.round((lot.discount_amount??0)*100))}`,normal,8,215));
+    if((lot.discount_amount??0)>0){const percentLabel=discountPercentLabel(lot.arremate_value,lot.discount_amount,lot.discount_percent);lines.push(...wrap(`Desconto aplicado: ${percentLabel?`${percentLabel} `:""}(${money(Math.round((lot.discount_amount??0)*100))})`,normal,8,215));}
     let offset=0;
     while(offset<lines.length){
       if(y<110)newPage();
