@@ -46,6 +46,7 @@ const labels: Record<string, string> = {
   "/admin/rifa": "Rifa · Campanhas",
   "/admin/rifa/visao-geral": "Rifa · Visão geral",
   "/admin/rifa/reservas": "Rifa · Reservas",
+  "/admin/rifa/relatorios": "Rifa · Relatórios",
   "/admin/rifa/premios": "Rifa · Prêmios",
   "/admin/rifa/configuracao": "Rifa · Configurações",
   "/admin/rifa/nova": "Rifa · Nova campanha",

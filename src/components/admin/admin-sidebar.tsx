@@ -106,7 +106,7 @@ export function AdminSidebar(props: React.ComponentProps<typeof Sidebar>) {
   const section = pathname === "/admin/fidelidade" || pathname.startsWith("/admin/fidelidade/")
     ? "loja" : pathname.startsWith("/admin/pacotinhos") ? "pacotinhos" : pathname === "/admin/rifa" || pathname.startsWith("/admin/rifa/") ? "rifa" : "leilao";
   const groups = section === "pacotinhos" ? envelopeGroups : section === "loja" ? storeGroups : section === "rifa"
-    ? [{ label: "Rifa", items: [{ title: "Visão geral", url: "/admin/rifa/visao-geral", icon: LayoutDashboard }, { title: "Campanhas", url: "/admin/rifa", icon: Ticket, exact: true }, { title: "Reservas", url: "/admin/rifa/reservas", icon: ShoppingCart }, { title: "Prêmios e separação", url: "/admin/rifa/premios", icon: Gift }, { title: "Configurações", url: "/admin/rifa/configuracao", icon: Settings }] }]
+    ? [{ label: "Rifa", items: [{ title: "Visão geral", url: "/admin/rifa/visao-geral", icon: LayoutDashboard }, { title: "Campanhas", url: "/admin/rifa", icon: Ticket, exact: true }, { title: "Reservas", url: "/admin/rifa/reservas", icon: ShoppingCart }, { title: "Prêmios e separação", url: "/admin/rifa/premios", icon: Gift }, { title: "Relatórios", url: "/admin/rifa/relatorios", icon: FileText }, { title: "Configurações", url: "/admin/rifa/configuracao", icon: Settings }] }]
     : auctionGroups;
 
   return (
