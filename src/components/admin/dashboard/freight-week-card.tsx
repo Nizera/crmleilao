@@ -41,7 +41,7 @@ export function FreightPeriodCard({ stats, period, ready }: {
           ))}
         </div>
         {ready ? <>
-          <p className="text-xs text-muted-foreground">{dayLabel ? "Fretes pagos de " + dayLabel + " no intervalo" : "Recebimentos pela data do pagamento"}</p>
+          <p className="text-xs text-muted-foreground">{dayLabel ? "Fretes pagos de " + dayLabel + " no intervalo" : "Todos os fretes (leilão, loja, rifa e pacotinhos), pela data do pagamento"}</p>
           <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-emerald-600 dark:text-emerald-400">
             <CircleCheckIcon className="size-3.5 shrink-0" />
             <span>{stats.paidCount} {stats.paidCount === 1 ? "cliente pagou no intervalo" : "clientes pagaram no intervalo"}</span>

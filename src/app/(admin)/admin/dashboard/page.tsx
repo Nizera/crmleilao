@@ -313,7 +313,7 @@ export default async function DashboardPage({
           key={`closing:${period.from}/${period.to}`}
           period={period}
         />
-        <KpiCard label="Total recebido no período" icon={WalletIcon} value={s.ready.closing && s.ready.freight ? formatBRL(Math.round((s.closing.receivedOn+s.freight.total)*100)/100) : "—"} hint="Lotes + fretes pagos no intervalo. Sem valores da loja ou rifas; inclui somente seus fretes." />
+        <KpiCard label="Total recebido no período" icon={WalletIcon} value={s.ready.closing && s.ready.freight ? formatBRL(Math.round((s.closing.receivedOn+s.freight.total)*100)/100) : "—"} hint="Lotes + todos os fretes pagos no intervalo (leilão, loja, rifa e pacotinhos). Sem valores de produtos da loja, rifas ou pacotinhos." />
         <FreightPeriodCard key={`freight:${period.from}/${period.to}`} stats={s.freight} period={period} ready={s.ready.freight} />
       </div>
 

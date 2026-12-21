@@ -86,7 +86,7 @@ export async function getClosingDataAction(
       if(page.length<500)break;
     }
     const freight=await loadFreightReceipts(db,period);
-    const receipts=computePeriodReceipts(receivedEntries.map(l=>({status:l.status,paid_at:l.paidAt,arremate_value:l.value})),freight.charges,freight.store,period);
+    const receipts=computePeriodReceipts(receivedEntries.map(l=>({status:l.status,paid_at:l.paidAt,arremate_value:l.value})),freight.charges,freight.store,freight.envelope,period);
     const pending = entries.filter(entry => entry.status === "pending_payment");
     return { ok: true, data: {
       date: period.day, period, entries, pendingLots, pendingCharges,

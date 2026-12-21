@@ -84,7 +84,7 @@ async function computeDashboardStats(asOf: string, from?: string, to?: string): 
   const now = new Date();
   // These reads do not depend on lot IDs: start them before loading history.
   let receiptError=false;
-  const receiptPromise=loadFreightReceipts(db,period).catch(()=>{receiptError=true;return {charges:[],store:[]};});
+  const receiptPromise=loadFreightReceipts(db,period).catch(()=>{receiptError=true;return {charges:[],store:[],envelope:[]};});
   const scheduledPromise=fetchScheduledShipments(db,period.from.slice(0,10),spDayOf(Date.parse(period.endUtc)-1));
   const allLots: ScopeLot[] = [];
   let lotsError: { message: string } | null = null;
@@ -138,7 +138,7 @@ async function computeDashboardStats(asOf: string, from?: string, to?: string): 
   if (lotsError) console.error("[dashboard] falha nos lotes:", lotsError.message);
   const paid = sales.filter(lot => REVENUE_STATUSES.has(lot.status) && lot.paid_at);
   const receiptFreight=await receiptPromise;
-  const receipts=computePeriodReceipts(allLots,receiptFreight.charges,receiptFreight.store,period);
+  const receipts=computePeriodReceipts(allLots,receiptFreight.charges,receiptFreight.store,receiptFreight.envelope,period);
   const pending = sales.filter(lot => lot.status === "pending_payment");
   const sum = (lots: ScopeLot[]) => lots.reduce((value, lot) => value + Number(lot.arremate_value), 0);
   const allPaid = allLots.filter(lot => Number(lot.arremate_value) > 0 && REVENUE_STATUSES.has(lot.status) && lot.paid_at);
@@ -212,4 +212,4 @@ async function computeDashboardStats(asOf: string, from?: string, to?: string): 
   };
 }
 
-export const getDashboardStats = unstable_cache(computeDashboardStats, ["dashboard-auction-vouchers-v8"], { tags: ["dashboard"], revalidate: 60 });
+export const getDashboardStats = unstable_cache(computeDashboardStats, ["dashboard-auction-vouchers-v9"], { tags: ["dashboard"], revalidate: 60 });

@@ -184,8 +184,8 @@ test('fechamento pagina todos os lotes, restringe pendências ao período e exig
   rows.push(...Array.from({length:1005},(_,i)=>({...lot(1,{created_at:'2026-10-26T12:00:00Z',paid_at:'2026-10-27T18:00:00Z'}),id:'receipt'+i,code:'RECEIPT'+i})));
   let role = 'owner', reads = 0;
   const client = { from(table) {
-    assert.ok(['lots', 'charges','store_orders'].includes(table)); reads++;
-    let filtered = table === 'lots' ? [...rows] : table === 'store_orders' ? [] : [{ id: 'mixed', status: 'pending', amount: 999, expires_at: null, customer: { name: 'Teste', phone_e164: '' } }], from = 0, to = Infinity;
+    assert.ok(['lots', 'charges','store_orders','envelope_orders'].includes(table)); reads++;
+    let filtered = table === 'lots' ? [...rows] : table === 'store_orders' || table === 'envelope_orders' ? [] : [{ id: 'mixed', status: 'pending', amount: 999, expires_at: null, customer: { name: 'Teste', phone_e164: '' } }], from = 0, to = Infinity;
     const query = {
       select() { return this; },
       gt(key,value) { filtered=filtered.filter(r=>Number(r[key])>value);return this; },
