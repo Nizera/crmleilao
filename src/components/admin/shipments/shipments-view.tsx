@@ -279,15 +279,19 @@ export function ShipmentsView({
   const releaseFreight=(row:ShipmentQueueRow)=>{
     const reason=window.prompt('Confirme o recebimento de R$20 de frete por fora do app. Informe o motivo/observação:','Frete recebido por fora, confirmado pela equipe');
     if(reason===null)return;
-    if(!row.shippingDate){toast.error('Selecione a data do envio.');return;}
-    startTransition(async()=>{const result=await recordExternalFreightPayment(row.customerId,row.shippingDate!,reason);if(!result.ok)toast.error(result.error);else{toast.success('Frete pago por fora registrado. Nenhum Pix foi gerado.');router.refresh();}});
+    const day=row.pendingShipment?.batch_date??date??row.shippingDate;if(!day){toast.error('Selecione a data do envio.');return;}
+    startTransition(async()=>{const result=await recordExternalFreightPayment(row.customerId,day,reason);if(!result.ok)toast.error(result.error);else{toast.success('Frete pago por fora registrado. Nenhum Pix foi gerado.');router.refresh();}});
   };
 
   const releaseCompany=(row:ShipmentQueueRow)=>{
     const reason=window.prompt('Liberar este envio com o frete pago pela empresa, sem gerar os R$ 20 no financeiro. Informe o motivo:','Frete por conta da empresa, liberado pela equipe');
     if(reason===null)return;
-    if(!row.shippingDate){toast.error('Selecione a data do envio.');return;}
-    startTransition(async()=>{const result=await releaseCompanyFreight(row.customerId,row.shippingDate!,reason);if(!result.ok)toast.error(result.error);else{toast.success('Envio liberado: frete por conta da empresa, sem gerar R$ 20.');router.refresh();}});
+    // O estado do frete da fila é do dia selecionado (date); row.shippingDate
+    // é a data do primeiro lote e pode ser de uma semana anterior, o que
+    // liberava a obrigação errada e mantinha a emissão bloqueada.
+    const day=row.pendingShipment?.batch_date??date??row.shippingDate;
+    if(!day){toast.error('Selecione a data do envio.');return;}
+    startTransition(async()=>{const result=await releaseCompanyFreight(row.customerId,day,reason);if(!result.ok)toast.error(result.error);else{toast.success('Envio liberado: frete por conta da empresa, sem gerar R$ 20.');router.refresh();}});
   };
 
   const notify = (shipment: Shipment) => {
@@ -619,6 +623,7 @@ export function ShipmentsView({
                             {shipment.delivery_method !== "motoboy" && <DropdownMenuItem onClick={()=>print(shipment)}>Etiqueta PDF</DropdownMenuItem>}
                             {shipment.delivery_method !== "motoboy" && canPayShipment(shipment.status) && <DropdownMenuItem onClick={()=>pay(shipment)}>Pagar etiqueta</DropdownMenuItem>}
                             {shipment.delivery_method !== "motoboy" && canCancelShipment(shipment.status) && <DropdownMenuItem onClick={()=>cancel(shipment)}>Cancelar envio</DropdownMenuItem>}
+                            {row.freightStatus!=='paid'&&!row.companyFreight&&<DropdownMenuItem onClick={()=>releaseCompany(row)}>Liberar envio · frete pago pela empresa (sem gerar R$ 20)</DropdownMenuItem>}
                           </DropdownMenuContent></DropdownMenu>
                         </div>
                       ) : (
