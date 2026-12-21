@@ -15,7 +15,8 @@ export type ScopeCharge = {
 export type ScopeShipment = { lot_id: string; shipment_id: string; shipment: { id: string; status: string } | null };
 export type ScopeFreightUsage = { charge_id: string; shipment_id: string; shipment: { status: string } | null };
 export type ScopeFreightItem = { charge_id: string; first_lot_id: string | null; freight_period: string; freight_amount: number | string };
-export type PeriodFreightStats = { total: number; byDay: Record<FreightDayKey, number>; paidCount: number; carriedCount: number; pendingCount: number };
+export type ScopeFreightObligation = { customer_id: string; shipping_date: string; status: string };
+export type PeriodFreightStats = { total: number; byDay: Record<FreightDayKey, number>; paidCount: number; carriedCount: number; pendingCount: number; reservedCount: number };
 
 /** Valores de Pix podem reunir vários leilões: o dashboard soma somente sua parcela em lotes. */
 export function pendingAmountByCharge(lots: ScopeLot[]) {
@@ -29,15 +30,11 @@ export function pendingAmountByCharge(lots: ScopeLot[]) {
 /** Frete pertence ao primeiro lote do pacote; créditos anteriores cobrem, mas não geram nova receita. */
 export function computePeriodFreight(
   allLots: ScopeLot[], lots: ScopeLot[], charges: ScopeCharge[],
-  links: ScopeShipment[], usage: ScopeFreightUsage[], items: ScopeFreightItem[],
+  links: ScopeShipment[], usage: ScopeFreightUsage[], items: ScopeFreightItem[], obligations: ScopeFreightObligation[] = [],
 ): PeriodFreightStats {
   const selected = new Set(lots.filter(l => l.status !== "cancelled").map(l => l.id));
   const approved = new Map(charges.filter(c => c.status === "approved" && Number(c.freight_amount) > 0).map(c => [c.id, c]));
-  const consumed = new Set(usage.filter(u => u.shipment && u.shipment.status !== "cancelled").map(u => u.charge_id));
-  const available = new Set([...approved.values()].filter(c => !consumed.has(c.id)).map(c => c.customer_id));
-  const paidShipments = new Set(usage.filter(u => approved.has(u.charge_id) && u.shipment && u.shipment.status !== "cancelled").map(u => u.shipment_id));
-  const byLot = new Map<string, ScopeShipment[]>();
-  for (const link of links) if (link.shipment && link.shipment.status !== "cancelled") byLot.set(link.lot_id, [...(byLot.get(link.lot_id) ?? []), link]);
+  void links; void usage; // mantidos na assinatura; pendência usa obrigações unificadas
   const firstByCharge = new Map<string, string>();
   for (const lot of [...allLots].sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id))) {
     if (lot.charge_id && lot.status !== "cancelled" && !firstByCharge.has(lot.charge_id)) firstByCharge.set(lot.charge_id, lot.id);
@@ -68,19 +65,30 @@ export function computePeriodFreight(
       addPaid(charge, Number(charge.freight_amount));
     }
   }
-  const uncovered = new Set<string>();
-  const customers = new Set(lots.filter(l => l.status !== "cancelled").map(l => l.customer_id));
-  for (const lot of lots) if (lot.status !== "cancelled") {
-    const shipments = byLot.get(lot.id) ?? [];
-    const covered = shipments.length
-      ? shipments.some(s => paidShipments.has(s.shipment_id))
-      : available.has(lot.customer_id);
-    if (!covered) uncovered.add(lot.customer_id);
+  // Pendência vem da obrigação unificada do cliente+data de envio dos lotes
+  // do período. Pago (qualquer modalidade) e liberado pela empresa resolvem;
+  // sem obrigação não é frete pendente. Reserved é Pix gerado aguardando.
+  const obligationByCustomerDate = new Map<string, string>();
+  for (const o of obligations) {
+    const key = `${o.customer_id}:${o.shipping_date}`;
+    // Cancelada antiga não pode sobrescrever a obrigação ativa do mesmo envio.
+    if (o.status !== "cancelled" || !obligationByCustomerDate.has(key)) obligationByCustomerDate.set(key, o.status);
   }
+  const dueCustomers = new Set<string>();
+  const reservedCustomers = new Set<string>();
+  const resolvedCustomers = new Set<string>();
+  for (const lot of lots) if (lot.status !== "cancelled" && lot.shipping_date) {
+    const status = obligationByCustomerDate.get(`${lot.customer_id}:${lot.shipping_date}`);
+    if (status === "due") dueCustomers.add(lot.customer_id);
+    else if (status === "reserved") reservedCustomers.add(lot.customer_id);
+    else if (status === "paid" || status === "company") resolvedCustomers.add(lot.customer_id);
+  }
+  for (const id of dueCustomers) reservedCustomers.delete(id);
   return {
     total: Math.round(total * 100) / 100, paidCount: paidCustomers.size,
     byDay: Object.fromEntries(Object.entries(byDay).map(([day, amount]) => [day, Math.round(amount * 100) / 100])) as Record<FreightDayKey, number>,
-    carriedCount: [...customers].filter(id => !uncovered.has(id) && !paidCustomers.has(id)).length,
-    pendingCount: uncovered.size,
+    carriedCount: [...resolvedCustomers].filter(id => !dueCustomers.has(id) && !reservedCustomers.has(id) && !paidCustomers.has(id)).length,
+    pendingCount: dueCustomers.size,
+    reservedCount: reservedCustomers.size,
   };
 }

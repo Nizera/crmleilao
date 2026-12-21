@@ -5,7 +5,7 @@ import { spDayOf, spMonthOf, spToday } from "@/lib/dates";
 import { LOT_STATUS_LABELS, type LotStatus } from "@/lib/lots";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isInAuctionPeriod, resolveAuctionPeriod } from "@/lib/auction-period";
-import { computePeriodFreight, type ScopeLot, type ScopeCharge, type ScopeShipment, type ScopeFreightUsage, type ScopeFreightItem, type PeriodFreightStats } from "@/lib/dashboard-scope";
+import { computePeriodFreight, type ScopeLot, type ScopeCharge, type ScopeShipment, type ScopeFreightUsage, type ScopeFreightItem, type ScopeFreightObligation, type PeriodFreightStats } from "@/lib/dashboard-scope";
 import { fetchScopeRows, fetchScheduledShipments } from "@/lib/dashboard-scope-server";
 import { computePeriodReceipts } from "@/lib/period-receipts";
 import { loadFreightReceipts } from "@/lib/period-receipts-server";
@@ -125,14 +125,15 @@ async function computeDashboardStats(asOf: string, from?: string, to?: string): 
   const sales = active.filter(lot => Number(lot.arremate_value) > 0 || Number(lot.voucher_amount) > 0);
   const customerIds = [...new Set(active.map(lot => lot.customer_id))];
   const lotIds = active.map(lot => lot.id);
-  const [chargesRes, linksRes, usageRes, freightRes, scheduledRes] = await Promise.all([
+  const [chargesRes, linksRes, usageRes, freightRes, obligationsRes, scheduledRes] = await Promise.all([
     fetchScopeRows<ScopeCharge>(db, "charges", "customer_id", customerIds, "id, customer_id, status, amount, freight_amount, expires_at, paid_at"),
     fetchScopeRows<ScopeShipment>(db, "shipment_lots", "lot_id", lotIds, "lot_id, shipment_id, shipment:shipments(id, status)", ["shipment_id", "lot_id"]),
     fetchScopeRows<ScopeFreightUsage>(db, "shipment_freight_usage", "customer_id", customerIds, "charge_id, shipment_id, shipment:shipments(status)", ["charge_id"]),
     fetchScopeRows<ScopeFreightItem>(db, "charge_freight_items", "customer_id", customerIds, "charge_id, first_lot_id, freight_period, freight_amount", ["charge_id", "freight_period"]),
+    fetchScopeRows<ScopeFreightObligation>(db, "shipment_freight_obligations", "customer_id", customerIds, "customer_id, shipping_date, status", ["customer_id", "shipping_date"]),
     scheduledPromise,
   ]);
-  for (const result of [chargesRes, linksRes, usageRes, freightRes]) if (result.error) console.error("[dashboard] falha na consulta do período:", result.error.message);
+  for (const result of [chargesRes, linksRes, usageRes, freightRes, obligationsRes]) if (result.error) console.error("[dashboard] falha na consulta do período:", result.error.message);
   if (scheduledRes.error) console.error("[dashboard] falha nas etiquetas por data prevista:",scheduledRes.error.message);
   if (lotsError) console.error("[dashboard] falha nos lotes:", lotsError.message);
   const paid = sales.filter(lot => REVENUE_STATUSES.has(lot.status) && lot.paid_at);
@@ -176,7 +177,7 @@ async function computeDashboardStats(asOf: string, from?: string, to?: string): 
   for (const lot of active) if (lot.status === "paid" && lot.shipping_date && lot.shipping_date >= today) batches.set(lot.shipping_date, (batches.get(lot.shipping_date) ?? 0) + 1);
   const nextBatch = [...batches.entries()].sort(([a], [b]) => a.localeCompare(b))[0];
   return {
-    ready: { lots: !lotsError, charges: !lotsError && !chargesRes.error, customers: !lotsError, shipments: !scheduledRes.error, closing: !lotsError, freight: !receiptError && !lotsError && !chargesRes.error && !linksRes.error && !usageRes.error && !freightRes.error },
+    ready: { lots: !lotsError, charges: !lotsError && !chargesRes.error, customers: !lotsError, shipments: !scheduledRes.error, closing: !lotsError, freight: !receiptError && !lotsError && !chargesRes.error && !linksRes.error && !usageRes.error && !freightRes.error && !obligationsRes.error },
     revenue: {
       day: sum(sales), dayLots: sales.length, month: monthRevenue, prevMonth: previousRevenue,
       gross:sales.reduce((n,l)=>n+Number(l.arremate_value)+Number(l.discount_amount??0),0),
@@ -201,9 +202,9 @@ async function computeDashboardStats(asOf: string, from?: string, to?: string): 
       posted: [...shipments.values()].filter(s => s.status === "posted").length,
       delivered: [...shipments.values()].filter(s => s.status === "delivered").length,
     },
-    freight: receiptError || chargesRes.error || linksRes.error || usageRes.error || freightRes.error || lotsError
-      ? { total: 0, byDay: { ter: 0, qua: 0, qui: 0, sex: 0, sab: 0, dom: 0, seg: 0 }, paidCount: 0, carriedCount: 0, pendingCount: 0 }
-      : { ...computePeriodFreight(allLots, active, chargesRes.data, linksRes.data, usageRes.data, freightRes.data), total:receipts.freightTotal, byDay:receipts.byDay, paidCount:receipts.paidCustomers },
+    freight: receiptError || chargesRes.error || linksRes.error || usageRes.error || freightRes.error || obligationsRes.error || lotsError
+      ? { total: 0, byDay: { ter: 0, qua: 0, qui: 0, sex: 0, sab: 0, dom: 0, seg: 0 }, paidCount: 0, carriedCount: 0, pendingCount: 0, reservedCount: 0 }
+      : { ...computePeriodFreight(allLots, active, chargesRes.data, linksRes.data, usageRes.data, freightRes.data, obligationsRes.data), total:receipts.freightTotal, byDay:receipts.byDay, paidCount:receipts.paidCustomers },
     closing: { receivedOn: receipts.lotsTotal, paidLotsOn: receipts.paidLots },
     pipeline, ranking: [...rankMap.values()].sort((a, b) => b.total - a.total).slice(0, 5),
     recentPayments: [...paid].sort((a, b) => b.paid_at!.localeCompare(a.paid_at!)).slice(0, 5).map(lot => ({ code: lot.code, title: lot.title, customer: lot.customer?.name?.trim() || "Sem nome", value: Number(lot.arremate_value), paidAt: lot.paid_at! })),
@@ -211,4 +212,4 @@ async function computeDashboardStats(asOf: string, from?: string, to?: string): 
   };
 }
 
-export const getDashboardStats = unstable_cache(computeDashboardStats, ["dashboard-auction-vouchers-v7"], { tags: ["dashboard"], revalidate: 60 });
+export const getDashboardStats = unstable_cache(computeDashboardStats, ["dashboard-auction-vouchers-v8"], { tags: ["dashboard"], revalidate: 60 });

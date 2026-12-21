@@ -47,6 +47,7 @@ export function FreightPeriodCard({ stats, period, ready }: {
             <span>{stats.paidCount} {stats.paidCount === 1 ? "cliente pagou no intervalo" : "clientes pagaram no intervalo"}</span>
           </p>
           <p className="text-xs text-muted-foreground">{stats.pendingCount} cliente(s) com frete pendente nos lotes cadastrados.</p>
+          {stats.reservedCount > 0 && <p className="text-xs text-muted-foreground">{stats.reservedCount} cliente(s) com Pix de frete gerado aguardando pagamento.</p>}
         </> : <p role="alert" className="text-sm text-muted-foreground">Não foi possível carregar os fretes. Atualize a página.</p>}
       </CardContent>
     </Card>

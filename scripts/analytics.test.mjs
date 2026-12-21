@@ -274,11 +274,11 @@ test('todas as KPIs seguem o leilão; mensal/acumulado não sofrem corte e Pix m
   const a = customer('a'), b = customer('b', null, '2026-10-28T03:00:00Z'), c = customer('c'), d = customer('d');
   const rows = [
     lot(40, { id: 'old', customer_id: 'a', customer: a, charge_id: 'mixed', created_at: '2026-10-27T10:00:00Z' }),
-    lot(30, { id: 'a', customer_id: 'a', customer: a, charge_id: 'mixed', created_at: '2026-10-27T23:00:00Z', paid_at: '2026-10-29T18:00:00Z' }),
-    lot(50, { id: 'b', customer_id: 'b', customer: b, charge_id: 'b', created_at: '2026-10-28T03:40:00Z', paid_at: '2026-10-29T18:00:00Z' }),
-    lot(60, { id: 'c', customer_id: 'c', customer: c, charge_id: 'pending', created_at: '2026-10-28T03:59:59Z', status: 'pending_payment', paid_at: null }),
+    lot(30, { id: 'a', shipping_date: '2026-11-03', customer_id: 'a', customer: a, charge_id: 'mixed', created_at: '2026-10-27T23:00:00Z', paid_at: '2026-10-29T18:00:00Z' }),
+    lot(50, { id: 'b', shipping_date: '2026-11-03', customer_id: 'b', customer: b, charge_id: 'b', created_at: '2026-10-28T03:40:00Z', paid_at: '2026-10-29T18:00:00Z' }),
+    lot(60, { id: 'c', shipping_date: '2026-11-03', customer_id: 'c', customer: c, charge_id: 'pending', created_at: '2026-10-28T03:59:59Z', status: 'pending_payment', paid_at: null }),
     lot(70, { id: 'outside-c', customer_id: 'c', customer: c, charge_id: 'pending', created_at: '2026-10-28T04:00:00Z', status: 'pending_payment', paid_at: null }),
-    lot(10, { id: 'd', customer_id: 'd', customer: d, created_at: '2026-10-28T03:00:00Z', status: 'pending_payment', paid_at: null }),
+    lot(10, { id: 'd', shipping_date: '2026-11-03', customer_id: 'd', customer: d, created_at: '2026-10-28T03:00:00Z', status: 'pending_payment', paid_at: null }),
     lot(999, { id: 'cancel', customer_id: 'cancel', created_at: '2026-10-28T03:00:00Z', status: 'cancelled', paid_at: null }),
     lot(100, { id: 'outside', customer_id: 'outside', customer: customer('outside', null), charge_id: 'outside', created_at: '2026-10-27T21:00:00Z' }),
   ];
@@ -299,6 +299,12 @@ test('todas as KPIs seguem o leilão; mensal/acumulado não sofrem corte e Pix m
       { lot_id: 'outside', shipment_id: 'outside', shipment: { id: 'outside', status: 'delivered' } },
     ],
     shipment_freight_usage: [{ charge_id: 'b', customer_id: 'b', shipment_id: 'selected', shipment: { status: 'pending' } }],
+    shipment_freight_obligations: [
+      { customer_id: 'a', shipping_date: '2026-11-03', status: 'paid' },
+      { customer_id: 'b', shipping_date: '2026-11-03', status: 'company' },
+      { customer_id: 'c', shipping_date: '2026-11-03', status: 'due' },
+      { customer_id: 'd', shipping_date: '2026-11-03', status: 'reserved' },
+    ],
   };
   const result = await statsFor(rows, '2026-10-27T20:00', '2026-10-28T01:00', extra);
   assert.equal(result.revenue.month, 220);
@@ -323,7 +329,8 @@ test('todas as KPIs seguem o leilão; mensal/acumulado não sofrem corte e Pix m
   assert.equal(result.freight.total, 40);
   assert.equal(result.freight.paidCount, 2);
   assert.equal(result.freight.carriedCount, 1);
-  assert.equal(result.freight.pendingCount, 2);
+  assert.equal(result.freight.pendingCount, 1);
+  assert.equal(result.freight.reservedCount, 1);
   assert.equal(result.freight.byDay.qua, 20);
   assert.equal(result.freight.byDay.ter, 20);
   const other = await statsFor(rows, '2026-10-27T00:00', '2026-10-27T12:00', extra);
@@ -343,13 +350,14 @@ test('todas as KPIs seguem o leilão; mensal/acumulado não sofrem corte e Pix m
 });
 
 test('frete já usado no envio do período não vira pendente por lote novo de outro leilão', () => {
-  const old = lot(40, { id: 'old', customer_id: 'a', charge_id: 'paid' });
+  const old = lot(40, { id: 'old', customer_id: 'a', charge_id: 'paid', shipping_date: '2026-11-03' });
   const newer = lot(50, { id: 'new', customer_id: 'a', status: 'pending_payment', paid_at: null });
   const result = scope.computePeriodFreight([old,newer], [old],
     [{ id: 'paid', customer_id: 'a', status: 'approved', freight_amount: 20 }],
     [{ lot_id: 'old', shipment_id: 'old-shipment', shipment: { id: 'old-shipment', status: 'delivered' } }],
     [{ charge_id: 'paid', shipment_id: 'old-shipment', shipment: { status: 'delivered' } }],
     [{ charge_id: 'paid', first_lot_id: 'old', freight_period: '2026-10-27', freight_amount: 20 }],
+    [{ customer_id: 'a', shipping_date: '2026-11-03', status: 'paid' }],
   );
   assert.equal(result.pendingCount, 0);
   assert.equal(result.total, 20);
@@ -431,4 +439,22 @@ test('envios usam a data prevista, incluindo loja/prêmios sem lote e lotes anti
  assert.equal(midnight.shipments.toShip,1);
  const paginated=await statsFor([],undefined,undefined,{shipments:Array.from({length:1005},(_,i)=>({id:'s'+i,status:'released',batch_date:'2026-10-27'}))});
  assert.equal(paginated.shipments.toShip,1005);
+});
+
+
+test('contador de frete pendente usa obrigação unificada, sem falso pendente', () => {
+  const mk = (id, customer_id) => lot(10, { id, customer_id, shipping_date: '2026-12-22' });
+  const lots = [mk('1','paid-envelope'), mk('2','company'), mk('3','no-obligation'), mk('4','due'), mk('5','reserved'), mk('6','cancelled-obligation')];
+  const result = scope.computePeriodFreight(lots, lots, [], [], [], [], [
+    { customer_id: 'paid-envelope', shipping_date: '2026-12-22', status: 'paid' },
+    { customer_id: 'company', shipping_date: '2026-12-22', status: 'company' },
+    { customer_id: 'due', shipping_date: '2026-12-22', status: 'due' },
+    { customer_id: 'reserved', shipping_date: '2026-12-22', status: 'reserved' },
+    { customer_id: 'cancelled-obligation', shipping_date: '2026-12-22', status: 'cancelled' },
+    { customer_id: 'due', shipping_date: '2026-12-29', status: 'paid' },
+    { customer_id: 'paid-envelope', shipping_date: '2026-12-22', status: 'cancelled' },
+  ]);
+  assert.equal(result.pendingCount, 1);
+  assert.equal(result.reservedCount, 1);
+  assert.equal(result.carriedCount, 2);
 });
