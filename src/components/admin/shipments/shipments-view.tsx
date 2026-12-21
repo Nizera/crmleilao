@@ -29,6 +29,7 @@ import {
   ensureWebhookAction,
   releaseExternalPrizeFreight,
   recordExternalFreightPayment,
+  releaseCompanyFreight,
 } from "@/app/actions/shipments";
 import { ShipmentDetailSheet } from "@/components/admin/shipments/shipment-detail-sheet";
 import { ShipmentFormSheet } from "@/components/admin/shipments/shipment-form-sheet";
@@ -265,7 +266,7 @@ export function ShipmentsView({
 
   /** Status do frete de uma linha da fila. */
   const freightLabel = (row: ShipmentQueueRow) => {
-    const label = row.companyFreight ? "Frete por conta da empresa (prêmio)" : row.freightStatus === "paid" ? "Frete pago" : row.freightStatus === "awaiting" ? "Frete aguardando" : row.freightStatus === "due" ? "Frete pendente" : "Sem frete";
+    const label = row.companyFreight ? "Frete por conta da empresa" : row.freightStatus === "paid" ? "Frete pago" : row.freightStatus === "awaiting" ? "Frete aguardando" : row.freightStatus === "due" ? "Frete pendente" : "Sem frete";
     return label;
   };
   const releasePrizeFreight=(row:ShipmentQueueRow)=>{
@@ -280,6 +281,13 @@ export function ShipmentsView({
     if(reason===null)return;
     if(!row.shippingDate){toast.error('Selecione a data do envio.');return;}
     startTransition(async()=>{const result=await recordExternalFreightPayment(row.customerId,row.shippingDate!,reason);if(!result.ok)toast.error(result.error);else{toast.success('Frete pago por fora registrado. Nenhum Pix foi gerado.');router.refresh();}});
+  };
+
+  const releaseCompany=(row:ShipmentQueueRow)=>{
+    const reason=window.prompt('Liberar este envio com o frete pago pela empresa, sem gerar os R$ 20 no financeiro. Informe o motivo:','Frete por conta da empresa, liberado pela equipe');
+    if(reason===null)return;
+    if(!row.shippingDate){toast.error('Selecione a data do envio.');return;}
+    startTransition(async()=>{const result=await releaseCompanyFreight(row.customerId,row.shippingDate!,reason);if(!result.ok)toast.error(result.error);else{toast.success('Envio liberado: frete por conta da empresa, sem gerar R$ 20.');router.refresh();}});
   };
 
   const notify = (shipment: Shipment) => {
@@ -637,7 +645,7 @@ export function ShipmentsView({
                           Emitir envio
                         </Button>
                         <Button size="sm" variant="ghost" onClick={() => setEmitTarget(row)} title="Conferir cadastro, pagamentos e conteúdo antes de emitir">Conferir</Button>
-                        <DropdownMenu><DropdownMenuTrigger asChild><Button variant="ghost" size="icon" aria-label={`Opções de envio de ${row.name??'cliente'}`}><MoreHorizontal /></Button></DropdownMenuTrigger><DropdownMenuContent align="end" className="w-72"><DropdownMenuItem onClick={()=>setLocalTarget(row)}>Registrar entrega por motoboy</DropdownMenuItem><DropdownMenuItem onClick={()=>setPostponeTarget(row)}>Adiar envio</DropdownMenuItem><DropdownMenuItem disabled={row.freightStatus==='paid'||row.companyFreight} onClick={()=>releaseFreight(row)}>Liberar frete · pago por fora</DropdownMenuItem><DropdownMenuItem disabled={!row.lots.some(l=>l.arremate_value===0&&['paid','pending_payment'].includes(l.status))} onClick={()=>releasePrizeFreight(row)}>Frete da empresa · prêmios de R$ 0</DropdownMenuItem></DropdownMenuContent></DropdownMenu></div>
+                        <DropdownMenu><DropdownMenuTrigger asChild><Button variant="ghost" size="icon" aria-label={`Opções de envio de ${row.name??'cliente'}`}><MoreHorizontal /></Button></DropdownMenuTrigger><DropdownMenuContent align="end" className="w-72"><DropdownMenuItem onClick={()=>setLocalTarget(row)}>Registrar entrega por motoboy</DropdownMenuItem><DropdownMenuItem onClick={()=>setPostponeTarget(row)}>Adiar envio</DropdownMenuItem><DropdownMenuItem disabled={row.freightStatus==='paid'||row.companyFreight} onClick={()=>releaseCompany(row)}>Liberar envio · frete pago pela empresa (sem gerar R$ 20)</DropdownMenuItem><DropdownMenuItem disabled={row.freightStatus==='paid'||row.companyFreight} onClick={()=>releaseFreight(row)}>Liberar frete · cliente pagou por fora (registra R$ 20)</DropdownMenuItem><DropdownMenuItem disabled={!row.lots.some(l=>l.arremate_value===0&&['paid','pending_payment'].includes(l.status))} onClick={()=>releasePrizeFreight(row)}>Frete da empresa · prêmios de R$ 0</DropdownMenuItem></DropdownMenuContent></DropdownMenu></div>
                       )}
                     </TableCell>
                   </TableRow>

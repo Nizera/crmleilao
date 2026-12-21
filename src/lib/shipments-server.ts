@@ -224,7 +224,7 @@ export type ShipmentQueueLot = {
   auction_date: string;
 };
 
-export type ShipmentFreightStatus = "paid" | "awaiting" | "due" | "none";
+export type ShipmentFreightStatus = "paid" | "company" | "awaiting" | "due" | "none";
 
 export type ShipmentQueueRow = {
   recipientIssues?: string[];
@@ -397,6 +397,7 @@ export async function listShipmentQueue(params: {
     for(const row of result.data??[]) {
       const status=row.quote.status;
       if(status==='paid')freightStates.set(row.customer_id,'paid');
+      else if(status==='company')freightStates.set(row.customer_id,'company');
       else if(status==='due')freightStates.set(row.customer_id,'due');
       else if(status==='awaiting'||status==='existing')freightStates.set(row.customer_id,'awaiting');
     }
@@ -514,7 +515,7 @@ export async function listShipmentQueue(params: {
       storeOrderCount:storeCountByCustomer.get(customerId)??0,
       raffleAwardCount:raffleCountByCustomer.get(customerId)??0,
       envelopeItemCount:envelopeCountByCustomer.get(customerId)??0,
-      companyFreight:(freightStates.get(customerId)??'none')==='none'&&(!envelopeCountByCustomer.has(customerId)||raffleCountByCustomer.has(customerId))&&!storeCountByCustomer.has(customerId)&&(entry.lots.length>0||raffleCountByCustomer.has(customerId)||envelopeCountByCustomer.has(customerId))&&entry.lots.every(l=>l.arremate_value===0&&!Number(l.voucher_amount)),
+      companyFreight:(freightStates.get(customerId)??'none')==='company'||((freightStates.get(customerId)??'none')==='none'&&(!envelopeCountByCustomer.has(customerId)||raffleCountByCustomer.has(customerId))&&!storeCountByCustomer.has(customerId)&&(entry.lots.length>0||raffleCountByCustomer.has(customerId)||envelopeCountByCustomer.has(customerId))&&entry.lots.every(l=>l.arremate_value===0&&!Number(l.voucher_amount))),
     });
   }
 

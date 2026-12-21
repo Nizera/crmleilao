@@ -56,6 +56,15 @@ export async function recordExternalFreightPayment(customerId:string,day:string,
  revalidateShipmentPaths();revalidatePath('/admin/cobrancas');return {ok:true,data:null};
  }catch(error){rethrowIfRedirect(error);return failure('Não foi possível registrar o frete pago por fora.');}
 }
+/** Frete por conta da empresa: libera a emissão sem gerar os R$ 20 no financeiro. */
+export async function releaseCompanyFreight(customerId:string,day:string,reason:string):Promise<ActionResult>{
+ try{const {profile}=await requireAdmin();if(profile.role==='viewer')return failure('Seu perfil é somente leitura.');
+ if(!z.object({customerId:z.uuid(),day:z.iso.date(),reason:z.string().trim().min(5).max(350)}).safeParse({customerId,day,reason}).success)return failure('Confira a data e informe o motivo da liberação.');
+ const {error}=await(await createClient()).rpc('release_company_freight',{p_customer:customerId,p_day:day,p_reason:reason.trim()});
+ if(error)return failure(error.code==='P0001'?error.message:'Não foi possível liberar. Confira a migration do frete da empresa.');
+ revalidateShipmentPaths();return {ok:true,data:null};
+ }catch(error){rethrowIfRedirect(error);return failure('Não foi possível liberar o frete pela empresa.');}
+}
 export async function getShipmentPriceHistoryAction(id: string): Promise<ActionResult<NonNullable<Shipment["priceHistory"]>>> {
   try {
     await requireAdmin();
