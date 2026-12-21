@@ -687,7 +687,7 @@ export function ShipmentsView({
         <ShipmentFormSheet
           open
           title="Emitir envio"
-          initialBatchDate={emitTarget.shippingDate??undefined}
+          initialBatchDate={date??emitTarget.shippingDate??undefined}
           initialCustomer={{
             id: emitTarget.customerId,
             name: emitTarget.name,
@@ -704,9 +704,9 @@ export function ShipmentsView({
         />
       )}
 
-      {localTarget && <LocalDeliverySheet customerId={localTarget.customerId} name={localTarget.name} day={localTarget.shippingDate ?? date} onClose={() => setLocalTarget(null)} onCreated={shipment => { setLocalTarget(null); setDetail(shipment); }} />}
+      {localTarget && <LocalDeliverySheet customerId={localTarget.customerId} name={localTarget.name} day={date ?? localTarget.shippingDate} onClose={() => setLocalTarget(null)} onCreated={shipment => { setLocalTarget(null); setDetail(shipment); }} />}
 
-      {postponeTarget && <PostponeShipmentSheet customerId={postponeTarget.customerId} name={postponeTarget.name} from={postponeTarget.shippingDate ?? date} onClose={() => setPostponeTarget(null)} />}
+      {postponeTarget && <PostponeShipmentSheet customerId={postponeTarget.customerId} name={postponeTarget.name} from={date ?? postponeTarget.shippingDate} onClose={() => setPostponeTarget(null)} />}
 
       <ShipmentDetailSheet
         shipment={detail}
