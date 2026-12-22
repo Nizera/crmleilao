@@ -705,10 +705,10 @@ export const listLotItems = cache(
   },
 );
 
-export type CatalogFormato = "prizm" | "gold_crumple";
+export type CatalogFormato = "prizm" | "gold_crumple" | "legends";
 export type CatalogStockRow = {
   id: string; formato: CatalogFormato; codigo: string; nome: string; selecao: string;
-  tipo: "base" | "extra"; imagem_url: string | null; qty_on_hand: number;
+  tipo: "base" | "extra"; imagem_url: string | null; qty_on_hand: number; preco_cents: number | null;
 };
 export type CatalogStockPage = { rows: CatalogStockRow[]; total: number; page: number; pageSize: number };
 
@@ -716,10 +716,10 @@ export type CatalogStockPage = { rows: CatalogStockRow[]; total: number; page: n
 export async function listCatalogStock(opts: { query?: string; tipo?: string; page?: number; formato?: string } = {}): Promise<CatalogStockPage> {
   const pageSize = 60;
   const page = Math.max(1, opts.page ?? 1);
-  const formato: CatalogFormato = opts.formato === "gold_crumple" ? "gold_crumple" : "prizm";
+  const formato: CatalogFormato = opts.formato === "gold_crumple" ? "gold_crumple" : opts.formato === "legends" ? "legends" : "prizm";
   const supabase = await createClient();
   let query = supabase.from("catalogo_figurinhas")
-    .select("id,formato,codigo,nome,selecao,tipo,imagem_url,estoque:catalogo_estoque(qty_on_hand)", { count: "exact" })
+    .select("id,formato,codigo,nome,selecao,tipo,imagem_url,preco_cents,estoque:catalogo_estoque(qty_on_hand)", { count: "exact" })
     .eq("formato", formato).eq("ativo", true);
   if (opts.tipo === "base" || opts.tipo === "extra") query = query.eq("tipo", opts.tipo);
   const q = (opts.query ?? "").trim().replace(/[%_,()]/g, " ");
@@ -731,10 +731,22 @@ export async function listCatalogStock(opts: { query?: string; tipo?: string; pa
   const rows = ((data ?? []) as unknown as Array<Record<string, unknown>>).map(r => {
     const est = Array.isArray(r.estoque) ? r.estoque[0] : r.estoque;
     return { id: r.id, formato: r.formato, codigo: r.codigo, nome: r.nome, selecao: r.selecao, tipo: r.tipo,
-      imagem_url: r.imagem_url ?? null,
+      imagem_url: r.imagem_url ?? null, preco_cents: (r.preco_cents as number | null) ?? null,
       qty_on_hand: Number((est as { qty_on_hand?: number } | null)?.qty_on_hand ?? 0) } as CatalogStockRow;
   });
   return { rows, total: count ?? rows.length, page, pageSize };
+}
+
+/** Item de Variedades (formato legends) para montar lote na Programação. */
+export async function getVariedade(codigo: string) {
+  const supabase = await createClient();
+  const { data } = await supabase.from("catalogo_figurinhas")
+    .select("codigo,nome,imagem_url,preco_cents").eq("formato", "legends")
+    .eq("codigo", codigo.toUpperCase()).eq("ativo", true).maybeSingle();
+  if (!data) return null;
+  const path = (data.imagem_url as string | null)?.match(/\/lot-images\/(.+)$/)?.[1] ?? null;
+  return { title: data.nome as string, startCents: (data.preco_cents as number | null) ?? 500,
+    imagePath: path && /^(programming|agent)\/[\w-]+\/[\w.-]+$/.test(path) ? path : null };
 }
 
 export type StockMovementPage = {

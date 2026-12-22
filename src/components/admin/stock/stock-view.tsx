@@ -54,7 +54,8 @@ type MatrixRow = {
 
 export function StockView({ stock, movements, movedLots, catalog, catalogQuery = "", catalogTipo = "", catalogFormato = "prizm", tab = "saldo" }: Props) {
   const isGold = catalogFormato === "gold_crumple";
-  const catalogTab = isGold ? "catalogo-gold" : "catalogo";
+  const isVariedades = catalogFormato === "legends";
+  const catalogTab = isGold ? "catalogo-gold" : isVariedades ? "variedades" : "catalogo";
   const [selected, setSelected] = useState<StockItem | null>(null);
   const [pending, startTransition] = useTransition();
 
@@ -102,7 +103,7 @@ export function StockView({ stock, movements, movedLots, catalog, catalogQuery =
     });
   };
 
-  const activeTab = ["movimentos", "caixas", "catalogo", "catalogo-gold"].includes(tab) ? tab : "saldo";
+  const activeTab = ["movimentos", "caixas", "catalogo", "catalogo-gold", "variedades"].includes(tab) ? tab : "saldo";
 
   return (
     <div className="flex flex-1 flex-col gap-6 p-4 md:gap-8 md:p-6">
@@ -137,6 +138,7 @@ export function StockView({ stock, movements, movedLots, catalog, catalogQuery =
           <TabsTrigger value="caixas">Caixas ({movedLots.total})</TabsTrigger>
           <TabsTrigger value="catalogo" asChild><Link href="?t=catalogo&formato=prizm">Catálogo Prizm</Link></TabsTrigger>
           <TabsTrigger value="catalogo-gold" asChild><Link href="?t=catalogo-gold&formato=gold_crumple">Catálogo Gold Crumple</Link></TabsTrigger>
+          <TabsTrigger value="variedades" asChild><Link href="?t=variedades&formato=legends">Variedades</Link></TabsTrigger>
         </TabsList>
 
         <TabsContent value="saldo" className="flex flex-col gap-4 pt-4">
@@ -429,6 +431,44 @@ export function StockView({ stock, movements, movedLots, catalog, catalogQuery =
               </div>
             </div>
           )}
+        </TabsContent>
+
+        <TabsContent value="variedades" className="flex flex-col gap-4 pt-4">
+          <p className="text-sm text-muted-foreground">
+            Variedades: álbuns, pacotes, kits e outros produtos já leiloados. Monte o lote na Programação com foto, título e inicial de referência preenchidos.
+          </p>
+          <form method="get" className="flex flex-wrap items-end gap-2">
+            <input type="hidden" name="t" value="variedades" />
+            <input type="hidden" name="formato" value="legends" />
+            <div className="grid gap-1.5">
+              <Label htmlFor="variedades-q">Buscar</Label>
+              <Input id="variedades-q" name="q" defaultValue={catalogQuery} placeholder="álbum, pacotinhos, kit…" className="w-64" />
+            </div>
+            <Button type="submit" variant="outline">Buscar</Button>
+            <span className="text-sm text-muted-foreground">{catalog.total} itens</span>
+          </form>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+            {catalog.rows.map((row) => (
+              <div key={row.id} className="flex flex-col gap-2 rounded-lg border p-3">
+                {row.imagem_url ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={row.imagem_url} alt={row.nome} className="aspect-square w-full rounded-md object-cover" loading="lazy" />
+                ) : (
+                  <div className="flex aspect-square w-full items-center justify-center rounded-md bg-muted text-xs text-muted-foreground">Sem foto</div>
+                )}
+                <p className="text-sm font-medium leading-tight">{row.nome}</p>
+                <p className="text-xs text-muted-foreground">
+                  {row.codigo} · Inicial ref.: {row.preco_cents ? `R$ ${(row.preco_cents / 100).toFixed(2).replace(".", ",")}` : "a definir"}
+                </p>
+                <Button asChild size="sm" variant="outline" className="mt-auto">
+                  <Link href={`/admin/programacao/novo?catalogo=${row.codigo}&formato=legends`}>Montar lote</Link>
+                </Button>
+              </div>
+            ))}
+            {catalog.rows.length === 0 && (
+              <p className="col-span-full h-28 content-center text-center text-muted-foreground">Nenhum item — confira a busca.</p>
+            )}
+          </div>
         </TabsContent>
 
         <TabsContent value={catalogTab} className="flex flex-col gap-4 pt-4">
