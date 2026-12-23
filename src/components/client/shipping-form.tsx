@@ -1,6 +1,6 @@
 "use client";
 
-import { useTransition, useState } from "react";
+import { useRef, useTransition, useState, type FormEvent } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useRouter } from "next/navigation";
 import { useForm, useWatch } from "react-hook-form";
@@ -24,14 +24,8 @@ import {
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
-  BRAZIL_UFS,
+  BRAZIL_STATES,
+  normalizeBrazilUf,
   shippingFormSchema,
   type ShippingFormValues,
   type ShippingProfile,
@@ -41,7 +35,7 @@ import type { ActionResult } from "@/lib/result";
 type CepStatus = "idle" | "loading" | "done" | "notfound" | "error";
 
 const CEP_STATUS_TEXT: Record<CepStatus, string | null> = {
-  idle: "Preencha o CEP e clique fora para preencher a rua e a cidade.",
+  idle: "Ao completar o CEP, preenchemos rua, cidade e UF.",
   loading: "Consultando o CEP…",
   done: "Endereço preenchido pelo CEP — confira e complete o número.",
   notfound: "CEP não encontrado — preencha o endereço manualmente.",
@@ -83,6 +77,8 @@ function formatDocument(raw: string): string {
 export function ShippingForm({ initial, next="/painel" }: { initial: ShippingProfile; next?: string }) {
   const [pending, startTransition] = useTransition();
   const [cepStatus, setCepStatus] = useState<CepStatus>("idle");
+  const [manualAddressFields] = useState(() => new Set<string>());
+  const lastCepLookup = useRef("");
   const router = useRouter();
 
   const form = useForm<ShippingFormValues>({
@@ -97,7 +93,7 @@ export function ShippingForm({ initial, next="/painel" }: { initial: ShippingPro
       address_complement: initial.address_complement ?? "",
       address_district: initial.address_district ?? "",
       address_city: initial.address_city ?? "",
-      address_state: initial.address_state ?? "",
+      address_state: normalizeBrazilUf(initial.address_state),
     },
   });
 
@@ -105,9 +101,10 @@ export function ShippingForm({ initial, next="/painel" }: { initial: ShippingPro
   const uf = useWatch({ control: form.control, name: "address_state" });
   const cpf = useWatch({ control: form.control, name: "cpf_cnpj" });
 
-  const lookupCep = async () => {
-    const digits = (cep ?? "").replace(/\D/g, "");
-    if (digits.length !== 8) return;
+  const lookupCep = async (rawCep = cep ?? "") => {
+    const digits = rawCep.replace(/\D/g, "");
+    if (digits.length !== 8 || lastCepLookup.current === digits) return;
+    lastCepLookup.current = digits;
 
     setCepStatus("loading");
     try {
@@ -123,31 +120,32 @@ export function ShippingForm({ initial, next="/painel" }: { initial: ShippingPro
         uf?: string;
       };
       if (json.erro) {
+        lastCepLookup.current = "";
         setCepStatus("notfound");
         return;
       }
 
-      // Só pula campo que o cliente já digitou à mão (dirty), senão preenche.
+      // Nova consulta corrige o que veio do CEP anterior. Só preserva campo
+      // que o cliente alterou manualmente nesta sessão.
       const fill = (
         name: "address_street" | "address_district" | "address_city" | "address_state",
         value: string | undefined,
       ) => {
-        if (!value) return;
-        if (form.formState.dirtyFields[name]) return;
+        if (!value || manualAddressFields.has(name)) return;
         form.setValue(name, value, { shouldValidate: true, shouldDirty: true });
       };
       fill("address_street", json.logradouro);
       fill("address_district", json.bairro);
       fill("address_city", json.localidade);
-      fill("address_state", json.uf);
+      fill("address_state", normalizeBrazilUf(json.uf));
       setCepStatus("done");
-      form.setFocus("address_number");
     } catch {
+      lastCepLookup.current = "";
       setCepStatus("error");
     }
   };
 
-  const submit = form.handleSubmit((values) => {
+  const submitValues = form.handleSubmit((values) => {
     const fd = new FormData();
     for (const [key, value] of Object.entries(values)) {
       if (value === undefined || value === null) continue;
@@ -165,6 +163,27 @@ export function ShippingForm({ initial, next="/painel" }: { initial: ShippingPro
       router.refresh();
     });
   });
+
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    // Se o CEP foi o último campo preenchido, aguarda a consulta antes de
+    // validar a UF/cidade que ela ainda vai preencher.
+    await lookupCep(form.getValues("address_cep"));
+    await submitValues(event);
+  };
+
+  const manualField = (
+    name: "address_street" | "address_district" | "address_city",
+  ) => {
+    const field = form.register(name);
+    return {
+      ...field,
+      onChange: (event: Parameters<typeof field.onChange>[0]) => {
+        manualAddressFields.add(name);
+        return field.onChange(event);
+      },
+    };
+  };
 
   const {
     formState: { errors },
@@ -240,12 +259,16 @@ export function ShippingForm({ initial, next="/painel" }: { initial: ShippingPro
                 autoComplete="postal-code"
                 placeholder="01310-100"
                 value={cep ?? ""}
-                onChange={(event) =>
-                  form.setValue("address_cep", formatCep(event.target.value), {
+                onChange={(event) => {
+                  const formatted = formatCep(event.target.value);
+                  form.setValue("address_cep", formatted, {
                     shouldValidate: true,
                     shouldDirty: true,
-                  })
-                }
+                  });
+                  if (formatted.replace(/\D/g, "").length === 8) {
+                    void lookupCep(formatted);
+                  }
+                }}
                 onBlur={() => void lookupCep()}
               />
               <FieldDescription>{CEP_STATUS_TEXT[cepStatus]}</FieldDescription>
@@ -258,33 +281,35 @@ export function ShippingForm({ initial, next="/painel" }: { initial: ShippingPro
                 id="address_city"
                 autoComplete="address-level2"
                 placeholder="São Paulo"
-                {...form.register("address_city")}
+                {...manualField("address_city")}
               />
               <FieldError>{errors.address_city?.message}</FieldError>
             </Field>
 
             <Field data-invalid={!!errors.address_state}>
               <FieldLabel htmlFor="address_state">UF</FieldLabel>
-              <Select
-                value={uf}
-                onValueChange={(value) =>
-                  form.setValue("address_state", value, {
+              <select
+                id="address_state"
+                name="address_state"
+                autoComplete="address-level1"
+                aria-invalid={!!errors.address_state}
+                value={normalizeBrazilUf(uf)}
+                onChange={(event) => {
+                  manualAddressFields.add("address_state");
+                  form.setValue("address_state", event.target.value, {
                     shouldValidate: true,
                     shouldDirty: true,
-                  })
-                }
+                  });
+                }}
+                className="h-11 w-full rounded-lg border border-input bg-transparent px-3 text-base outline-none transition-colors focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 dark:bg-input/30 [&>option]:bg-popover [&>option]:text-popover-foreground"
               >
-                <SelectTrigger id="address_state" className="w-full">
-                  <SelectValue placeholder="Selecione" />
-                </SelectTrigger>
-                <SelectContent>
-                  {BRAZIL_UFS.map((state) => (
-                    <SelectItem key={state} value={state}>
-                      {state}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+                <option value="">Selecione o estado</option>
+                {BRAZIL_STATES.map(([state, name]) => (
+                  <option key={state} value={state}>
+                    {state} — {name}
+                  </option>
+                ))}
+              </select>
               <FieldError>{errors.address_state?.message}</FieldError>
             </Field>
           </div>
@@ -296,7 +321,7 @@ export function ShippingForm({ initial, next="/painel" }: { initial: ShippingPro
                 id="address_street"
                 autoComplete="address-line1"
                 placeholder="Rua das Palmeiras"
-                {...form.register("address_street")}
+                {...manualField("address_street")}
               />
               <FieldError>{errors.address_street?.message}</FieldError>
             </Field>
@@ -321,7 +346,7 @@ export function ShippingForm({ initial, next="/painel" }: { initial: ShippingPro
                 id="address_district"
                 autoComplete="address-level3"
                 placeholder="Bela Vista"
-                {...form.register("address_district")}
+                {...manualField("address_district")}
               />
               <FieldError>{errors.address_district?.message}</FieldError>
             </Field>
@@ -349,8 +374,8 @@ export function ShippingForm({ initial, next="/painel" }: { initial: ShippingPro
             >
               Agora não
             </Button>
-            <Button type="submit" disabled={pending}>
-              {pending ? "Salvando…" : "Salvar e continuar"}
+            <Button type="submit" disabled={pending || cepStatus === "loading"}>
+              {pending ? "Salvando…" : cepStatus === "loading" ? "Consultando CEP…" : "Salvar e continuar"}
             </Button>
           </div>
         </form>
