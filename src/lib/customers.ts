@@ -109,7 +109,11 @@ export const shippingFormSchema = z.object({
   address_state: z
     .string()
     .trim()
-    .regex(/^[A-Za-z]{2}$/, "UF inválida (2 letras)"),
+    .transform((value) => value.toUpperCase())
+    .refine(
+      (value) => BRAZIL_UFS.includes(value as (typeof BRAZIL_UFS)[number]),
+      "Selecione uma UF válida",
+    ),
 });
 
 export type ShippingFormValues = z.input<typeof shippingFormSchema>;
@@ -149,11 +153,25 @@ export function isShippingComplete(
   );
 }
 
-export const BRAZIL_UFS = [
-  "AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "GO", "MA", "MT", "MS",
-  "MG", "PA", "PB", "PR", "PE", "PI", "RJ", "RN", "RS", "RO", "RR", "SC",
-  "SP", "SE", "TO",
+export const BRAZIL_STATES = [
+  ["AC", "Acre"], ["AL", "Alagoas"], ["AP", "Amapá"], ["AM", "Amazonas"],
+  ["BA", "Bahia"], ["CE", "Ceará"], ["DF", "Distrito Federal"],
+  ["ES", "Espírito Santo"], ["GO", "Goiás"], ["MA", "Maranhão"],
+  ["MT", "Mato Grosso"], ["MS", "Mato Grosso do Sul"], ["MG", "Minas Gerais"],
+  ["PA", "Pará"], ["PB", "Paraíba"], ["PR", "Paraná"], ["PE", "Pernambuco"],
+  ["PI", "Piauí"], ["RJ", "Rio de Janeiro"], ["RN", "Rio Grande do Norte"],
+  ["RS", "Rio Grande do Sul"], ["RO", "Rondônia"], ["RR", "Roraima"],
+  ["SC", "Santa Catarina"], ["SP", "São Paulo"], ["SE", "Sergipe"],
+  ["TO", "Tocantins"],
 ] as const;
+
+export const BRAZIL_UFS = BRAZIL_STATES.map(([uf]) => uf);
+
+/** "sp", " SP " -> "SP"; valor desconhecido -> "" para o cliente selecionar. */
+export function normalizeBrazilUf(value: string | null | undefined): string {
+  const uf = value?.trim().toUpperCase() ?? "";
+  return BRAZIL_UFS.includes(uf as (typeof BRAZIL_UFS)[number]) ? uf : "";
+}
 
 /** "5511999998888" -> "+5511999998888"; "11 99999-8888" -> "+5511999998888". */
 export const normalizePhone = (raw: string): string | null => toE164(raw);
