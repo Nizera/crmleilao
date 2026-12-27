@@ -214,22 +214,22 @@ export function LotStickerPicker({ onUse, onUseCatalogItem, onClose }: {
     }, "image/jpeg", 0.9);
   }
 
-  return <section aria-label="Montar imagem com figurinhas" className="grid gap-4 rounded-xl border-2 border-amber-500/50 bg-card p-4">
+  return <section aria-label="Montar imagem com figurinhas" className="grid min-w-0 max-w-full gap-4 overflow-hidden rounded-xl border-2 border-amber-500/50 bg-card p-3 sm:p-4">
     <div className="flex items-center justify-between gap-3">
-      <h3 className="flex items-center gap-2 font-semibold"><Sparkles className="size-4 text-amber-500" />Montar com figurinhas — Arena Dourada</h3>
-      <Button size="icon" variant="ghost" aria-label="Fechar seletor de figurinhas" onClick={onClose}><X className="size-4" /></Button>
+      <h3 className="flex min-w-0 items-center gap-2 text-sm font-semibold sm:text-base"><Sparkles className="size-4 text-amber-500" />Montar com figurinhas — Arena Dourada</h3>
+      <Button size="icon" variant="ghost" className="shrink-0" aria-label="Fechar seletor de figurinhas" onClick={onClose}><X className="size-4" /></Button>
     </div>
-    <div className="grid gap-4 lg:grid-cols-[1fr_320px]">
-      <div className="grid content-start gap-3">
-        <div className="flex gap-2" role="tablist" aria-label="Catálogo">
-          <Button size="sm" variant={tab === "legends" ? "default" : "outline"} onClick={() => setTab("legends")}>Legends</Button>
-          <Button size="sm" variant={tab === "prizm" ? "default" : "outline"} onClick={() => { setTab("prizm"); setCatalogPage(1); }}>Prizm</Button>
-          <Button size="sm" variant={tab === "gold" ? "default" : "outline"} onClick={() => { setTab("gold"); setCatalogPage(1); }}>Gold Crumple</Button>
-          <Button size="sm" variant={tab === "variedades" ? "default" : "outline"} onClick={() => setTab("variedades")}>Variedades</Button>
+    <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
+      <div className="grid min-w-0 content-start gap-3">
+        <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap" role="tablist" aria-label="Catálogo">
+          <Button size="sm" className="min-h-10 w-full px-2 sm:w-auto sm:px-3" variant={tab === "legends" ? "default" : "outline"} onClick={() => setTab("legends")}>Legends</Button>
+          <Button size="sm" className="min-h-10 w-full px-2 sm:w-auto sm:px-3" variant={tab === "prizm" ? "default" : "outline"} onClick={() => { setTab("prizm"); setCatalogPage(1); }}>Prizm</Button>
+          <Button size="sm" className="min-h-10 w-full px-2 sm:w-auto sm:px-3" variant={tab === "gold" ? "default" : "outline"} onClick={() => { setTab("gold"); setCatalogPage(1); }}>Gold Crumple</Button>
+          <Button size="sm" className="min-h-10 w-full px-2 sm:w-auto sm:px-3" variant={tab === "variedades" ? "default" : "outline"} onClick={() => setTab("variedades")}>Variedades</Button>
         </div>
         {tab === "variedades" ? <>
         <div className="flex flex-wrap items-center gap-2">
-          <label className="relative min-w-48 flex-1">
+          <label className="relative min-w-0 flex-1 basis-full sm:basis-auto">
             <Search className="pointer-events-none absolute left-2.5 top-2.5 size-4 text-muted-foreground" />
             <Input aria-label="Buscar Variedades por código ou nome" placeholder="Buscar item… ex.: álbum, pacotinhos, kit"
               value={variedadesQuery} onChange={e => setVariedadesQuery(e.target.value)} className="pl-9" />
@@ -238,24 +238,24 @@ export function LotStickerPicker({ onUse, onUseCatalogItem, onClose }: {
         <p className="text-xs text-muted-foreground">
           Itens diversos do estoque (álbuns, pacotes, kits). Toque para preencher o lote com foto, título e inicial de referência do catálogo.
         </p>
-        <div className="grid max-h-96 grid-cols-3 gap-2 overflow-y-auto pr-1 sm:grid-cols-5">
+        <div className="grid max-h-96 min-w-0 grid-cols-2 gap-2 overflow-y-auto pr-1 sm:grid-cols-5">
           {variedades.map(item => (
             <button key={item.codigo} type="button" disabled={!item.imagePath}
               aria-label={`${item.title}${item.imagePath ? "" : ", sem foto utilizável"}`}
               onClick={() => onUseCatalogItem?.(item)}
-              className="relative grid gap-1 rounded-lg border p-1.5 text-left transition disabled:opacity-60 hover:border-amber-500/60">
+              className="relative grid min-w-0 gap-1 rounded-lg border p-1.5 text-left transition disabled:opacity-60 hover:border-amber-500/60">
               {item.imageUrl
                 ? <Image unoptimized width={120} height={160} loading="lazy" src={item.imageUrl} alt="" className="aspect-square w-full rounded object-cover" />
                 : <span className="flex aspect-square w-full items-center justify-center rounded bg-muted text-[11px] text-muted-foreground">sem foto</span>}
-              <span className="truncate text-[11px] font-medium leading-tight">{item.title}</span>
-              <span className="text-[11px] leading-tight text-muted-foreground">{item.codigo} · {item.startCents ? `R$ ${(item.startCents / 100).toFixed(2).replace(".", ",")}` : "inicial a definir"}</span>
+              <span className="line-clamp-2 break-words text-xs font-medium leading-tight">{item.title}</span>
+              <span className="break-words text-[11px] leading-tight text-muted-foreground">{item.codigo} · {item.startCents ? `R$ ${(item.startCents / 100).toFixed(2).replace(".", ",")}` : "inicial a definir"}</span>
             </button>
           ))}
           {!variedades.length && <p className="col-span-full py-8 text-center text-sm text-muted-foreground">{variedadesLoading ? "Buscando…" : "Nenhum item encontrado."}</p>}
         </div>
         </> : tab !== "legends" ? <>
         <div className="flex flex-wrap items-center gap-2">
-          <label className="relative min-w-48 flex-1">
+          <label className="relative min-w-0 flex-1 basis-full sm:basis-auto">
             <Search className="pointer-events-none absolute left-2.5 top-2.5 size-4 text-muted-foreground" />
             <Input aria-label={tab === "gold" ? "Buscar Gold Crumple por código, nome ou seleção" : "Buscar Prizm por código, nome ou seleção"} placeholder="Código, nome ou seleção… ex.: SCO10"
               value={catalogQuery} onChange={e => { setCatalogQuery(e.target.value); setCatalogPage(1); }} className="pl-9" />
@@ -270,18 +270,18 @@ export function LotStickerPicker({ onUse, onUseCatalogItem, onClose }: {
             ? "Gold Crumple: as 980 base no acabamento dourado amassado."
             : "Seleções em render oficial Prizm Silver; intro e Extra com a melhor imagem disponível."}
         </p>
-        <div className="grid max-h-96 grid-cols-3 gap-2 overflow-y-auto pr-1 sm:grid-cols-5">
+        <div className="grid max-h-96 min-w-0 grid-cols-2 gap-2 overflow-y-auto pr-1 sm:grid-cols-5">
           {catalogPageData.items.map(item => {
             const order = orderOf(`${tab}:${item.codigo}`);
             return <button key={item.codigo} type="button" disabled={!item.imagem}
               aria-pressed={order >= 0}
               aria-label={`${tab === "gold" ? goldCrumpleTitle(item as GoldCrumpleItem) : prizmTitle(item as PrizmItem)}${item.imagem ? "" : ", sem foto ainda"}`}
               onClick={() => toggle(tab === "gold" ? { source: "gold", item: item as GoldCrumpleItem } : { source: "prizm", item: item as PrizmItem })}
-              className={`relative grid gap-1 rounded-lg border p-1.5 text-left transition disabled:opacity-60 ${order >= 0 ? "border-amber-500 ring-2 ring-amber-500/40" : "hover:border-amber-500/60"}`}>
+              className={`relative grid min-w-0 gap-1 rounded-lg border p-1.5 text-left transition disabled:opacity-60 ${order >= 0 ? "border-amber-500 ring-2 ring-amber-500/40" : "hover:border-amber-500/60"}`}>
               {item.imagem
                 ? <Image unoptimized width={120} height={160} loading="lazy" src={item.imagem} alt="" className="aspect-[300/419] w-full rounded object-contain" />
                 : <span className="flex aspect-[300/419] w-full items-center justify-center rounded bg-muted text-[11px] text-muted-foreground">sem foto</span>}
-              <span className="truncate text-[11px] font-medium leading-tight">{item.codigo} · {item.nome}</span>
+              <span className="line-clamp-2 break-words text-[11px] font-medium leading-tight">{item.codigo} · {item.nome}</span>
               <span className="text-[11px] leading-tight text-muted-foreground">{item.tipo === "extra" ? "Extra Sticker" : item.selecao}</span>
               {order >= 0 && <span className="absolute right-1 top-1 flex size-6 items-center justify-center rounded-full bg-amber-500 text-xs font-bold text-black">{order + 1}</span>}
             </button>;
@@ -295,7 +295,7 @@ export function LotStickerPicker({ onUse, onUseCatalogItem, onClose }: {
         </div>
         </> : <>
         <div className="flex flex-wrap items-center gap-2">
-          <label className="relative min-w-48 flex-1">
+          <label className="relative min-w-0 flex-1 basis-full sm:basis-auto">
             <Search className="pointer-events-none absolute left-2.5 top-2.5 size-4 text-muted-foreground" />
             <Input aria-label="Buscar jogador" placeholder="Buscar jogador…" value={query}
               onChange={e => setQuery(e.target.value)} className="pl-9" />
@@ -308,7 +308,7 @@ export function LotStickerPicker({ onUse, onUseCatalogItem, onClose }: {
           Toque nas figurinhas na ordem do lote ({selection.length}/{MAX_STICKERS_PER_LOT}).
           Linhas de até 4; a última linha fica centralizada.
         </p>
-        <div className="grid max-h-96 grid-cols-4 gap-2 overflow-y-auto pr-1 sm:grid-cols-5">
+        <div className="grid max-h-96 min-w-0 grid-cols-3 gap-2 overflow-y-auto pr-1 sm:grid-cols-5">
           {visible.map(({ player, rarity }) => {
             const order = orderOf(`legends:${player.key}:${rarity.key}`);
             const url = envelopeImage(player.key, rarity.key);
@@ -316,10 +316,10 @@ export function LotStickerPicker({ onUse, onUseCatalogItem, onClose }: {
               aria-pressed={order >= 0}
               aria-label={`${player.name} ${rarity.label}${order >= 0 ? `, posição ${order + 1}` : ""}`}
               onClick={() => toggle({ source: "legends", player: player.key, rarity: rarity.key })}
-              className={`relative grid gap-1 rounded-lg border p-1.5 text-left transition ${order >= 0 ? "border-amber-500 ring-2 ring-amber-500/40" : "hover:border-amber-500/60"}`}>
+              className={`relative grid min-w-0 gap-1 rounded-lg border p-1.5 text-left transition ${order >= 0 ? "border-amber-500 ring-2 ring-amber-500/40" : "hover:border-amber-500/60"}`}>
               {url && <Image unoptimized width={120} height={160} loading="lazy" src={url}
                 alt="" className="h-24 w-full rounded bg-muted object-contain" />}
-              <span className="truncate text-[11px] font-medium leading-tight">{player.name}</span>
+              <span className="min-w-0 truncate text-[11px] font-medium leading-tight">{player.name}</span>
               <span className="text-[11px] leading-tight text-muted-foreground">{rarity.label}</span>
               {order >= 0 && <span className="absolute right-1 top-1 flex size-6 items-center justify-center rounded-full bg-amber-500 text-xs font-bold text-black">{order + 1}</span>}
             </button>;
@@ -328,13 +328,13 @@ export function LotStickerPicker({ onUse, onUseCatalogItem, onClose }: {
         </div>
         </>}
       </div>
-      <div className="grid content-start gap-3">
+      <div className="grid min-w-0 content-start gap-3">
         <canvas ref={canvasRef} width={SIZE} height={SIZE} aria-label="Prévia da imagem do lote"
-          className="aspect-square w-full rounded-xl border bg-black object-contain" />
+          className="aspect-square h-auto w-full max-w-full rounded-xl border bg-black object-contain" />
         {selection.length > 0
           ? <p className="text-sm"><span className="text-muted-foreground">Título sugerido:</span> <strong>{mixedTitle(selection)}</strong></p>
           : <p className="text-sm text-muted-foreground">Escolha ao menos uma figurinha para gerar a imagem.</p>}
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button disabled={!selection.length} onClick={() => void use()}>
             <Check className="size-4" />Usar esta imagem
           </Button>
