@@ -33,6 +33,7 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarRail,
+  useSidebar,
 } from "@/components/ui/sidebar";
 
 const auctionGroups = [
@@ -103,6 +104,13 @@ const sections = [
 
 export function AdminSidebar(props: React.ComponentProps<typeof Sidebar>) {
   const pathname = usePathname();
+  const { isMobile, setOpenMobile } = useSidebar();
+  // No celular o menu é uma folha sobre a tela: ao tocar num item ele
+  // precisa fechar, senão a página navega atrás e o menu continua aberto
+  // ocupando a tela toda. Vale também tocando na página já aberta.
+  const closeMobileMenu = () => {
+    if (isMobile) setOpenMobile(false);
+  };
   const section = pathname === "/admin/fidelidade" || pathname.startsWith("/admin/fidelidade/")
     ? "loja" : pathname.startsWith("/admin/pacotinhos") ? "pacotinhos" : pathname === "/admin/rifa" || pathname.startsWith("/admin/rifa/") ? "rifa" : "leilao";
   const groups = section === "pacotinhos" ? envelopeGroups : section === "loja" ? storeGroups : section === "rifa"
@@ -115,7 +123,7 @@ export function AdminSidebar(props: React.ComponentProps<typeof Sidebar>) {
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton size="lg" className="h-auto min-h-12 py-2" asChild>
-              <Link href={sections.find(item => item.id === section)!.url}>
+              <Link href={sections.find(item => item.id === section)!.url} onClick={closeMobileMenu}>
                 <LogoMark className="hidden size-8 shrink-0 group-data-[collapsible=icon]:block" />
                 <div className="grid min-w-0 gap-1 group-data-[collapsible=icon]:hidden">
                   <Logo className="w-44" />
@@ -125,7 +133,7 @@ export function AdminSidebar(props: React.ComponentProps<typeof Sidebar>) {
           </SidebarMenuItem>
         </SidebarMenu>
         <nav aria-label="Seções do painel" className="mt-2 grid grid-cols-4 gap-1 border-b border-sidebar-border pb-3 group-data-[collapsible=icon]:grid-cols-1">
-          {sections.map(item => <Link key={item.id} href={item.url}
+          {sections.map(item => <Link key={item.id} href={item.url} onClick={closeMobileMenu}
             aria-current={section === item.id ? "page" : undefined}
             title={item.title}
             className={`flex min-h-12 flex-col items-center justify-center gap-1 rounded-md px-1 text-xs font-medium outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring group-data-[collapsible=icon]:min-h-8 ${section === item.id ? "bg-amarelo text-black" : "text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"}`}>
@@ -151,7 +159,7 @@ export function AdminSidebar(props: React.ComponentProps<typeof Sidebar>) {
                         isActive={isActive}
                         tooltip={item.title}
                       >
-                        <Link href={item.url}>
+                        <Link href={item.url} onClick={closeMobileMenu}>
                           <item.icon />
                           <span>{item.title}</span>
                         </Link>
