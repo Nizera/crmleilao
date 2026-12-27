@@ -10,7 +10,15 @@ export function pollOptionCents(startCents:number,incrementCents:number,count:nu
 }
 // Foto do lote: upload da programação, foto do agente ou foto legada do
 // catálogo de Variedades (uuid/arquivo no bucket lot-images).
-export const PROGRAM_IMAGE_PATH_RE = /^((programming|agent)\/[\w-]+\/[\w.-]+|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[\w.-]+)$/;
+export const PROGRAM_IMAGE_PATH_RE = /^((programming|agent)\/[\w-]+\/[\w.-]+|catalogo\/(prizm|gold-crumple)\/[\w.-]+|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[\w.-]+)$/;
+// Item do catálogo/estoque escolhido por código (seletor Prizm/Gold Crumple e
+// "Montar lote" do Estoque): o banco resolve para catalogo_ids ao salvar e
+// reserva o saldo do item controlado (ver migração 20261227130000).
+export const catalogoCodigoSchema = z.object({
+  formato: z.enum(["prizm","gold_crumple","legends"]),
+  codigo: z.string().trim().min(1).max(40),
+}).strict();
+export type CatalogoCodigo = z.infer<typeof catalogoCodigoSchema>;
 export const programLotSchema = z.object({
   id: z.uuid(), title: z.string().trim().min(1,"Informe o título.").max(160,"O título deve ter até 160 caracteres."), description: z.string().max(1200,"A descrição deve ter até 1.200 caracteres.").default(""),
   imagePath: z.string().regex(PROGRAM_IMAGE_PATH_RE).nullable().default(null),
@@ -19,6 +27,7 @@ export const programLotSchema = z.object({
   optionCents: z.array(cents).min(2,"A enquete precisa de 2 a 12 opções.").max(12,"A enquete precisa de 2 a 12 opções.").nullable().optional().default(null),
   engineLotId: z.string().regex(/^[\w-]{1,64}$/).optional(),
   catalogoIds: z.array(z.uuid()).max(20).default([]),
+  catalogoCodigos: z.array(catalogoCodigoSchema).max(20).default([]),
 }).strict().superRefine((l,ctx) => {
   if (l.buyNowCents !== null && (l.buyNowCents <= l.startCents || (l.buyNowCents-l.startCents)%l.incrementCents !== 0)) {
     ctx.addIssue({code:"custom",message:"O imediato precisa ser maior que o inicial e seguir o incremento.",path:["buyNowCents"]});

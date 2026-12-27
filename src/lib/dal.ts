@@ -710,6 +710,7 @@ export type CatalogFormato = "prizm" | "gold_crumple" | "legends";
 export type CatalogStockRow = {
   id: string; formato: CatalogFormato; codigo: string; nome: string; selecao: string;
   tipo: "base" | "extra"; imagem_url: string | null; qty_on_hand: number; preco_cents: number | null;
+  qty_reservado: number; qty_disponivel: number; controlado: boolean;
   peso_kg: number | null; altura_cm: number | null; largura_cm: number | null;
   comprimento_cm: number | null; caixa_indicada: string | null;
 };
@@ -738,8 +739,27 @@ export async function listCatalogStock(opts: { query?: string; tipo?: string; pa
       peso_kg: (r.peso_kg as number | null) ?? null, altura_cm: (r.altura_cm as number | null) ?? null,
       largura_cm: (r.largura_cm as number | null) ?? null, comprimento_cm: (r.comprimento_cm as number | null) ?? null,
       caixa_indicada: (r.caixa_indicada as string | null) ?? null,
-      qty_on_hand: Number((est as { qty_on_hand?: number } | null)?.qty_on_hand ?? 0) } as CatalogStockRow;
+      qty_on_hand: Number((est as { qty_on_hand?: number } | null)?.qty_on_hand ?? 0),
+      qty_reservado: 0, qty_disponivel: Number((est as { qty_on_hand?: number } | null)?.qty_on_hand ?? 0),
+      controlado: false } as CatalogStockRow;
   });
+  // Reserva da programação (migração 20261227130000). Se a migração ainda
+  // não foi aplicada, a tela segue mostrando só o saldo, sem quebrar.
+  if (rows.length) {
+    const { data: reservas, error: reservasError } = await supabase
+      .rpc("catalogo_reservas", { p_ids: rows.map(r => r.id) });
+    if (!reservasError && Array.isArray(reservas)) {
+      const byId = new Map((reservas as Array<Record<string, unknown>>).map(r => [r.catalogo_id as string, r]));
+      for (const row of rows) {
+        const r = byId.get(row.id);
+        if (!r) continue;
+        row.qty_on_hand = Number(r.qty_on_hand ?? row.qty_on_hand);
+        row.qty_reservado = Number(r.qty_reservado ?? 0);
+        row.qty_disponivel = Number(r.qty_disponivel ?? row.qty_on_hand);
+        row.controlado = Boolean(r.controlado);
+      }
+    }
+  }
   return { rows, total: count ?? rows.length, page, pageSize };
 }
 

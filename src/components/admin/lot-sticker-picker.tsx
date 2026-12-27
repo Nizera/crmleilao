@@ -139,7 +139,7 @@ async function drawArenaDourada(canvas: HTMLCanvasElement, selection: Pick[]) {
 }
 
 export function LotStickerPicker({ onUse, onUseCatalogItem, onClose }: {
-  onUse: (image: Blob, suggestedTitle: string) => void;
+  onUse: (image: Blob, suggestedTitle: string, catalogoCodigos?: Array<{ formato: "prizm" | "gold_crumple"; codigo: string }>) => void;
   onUseCatalogItem?: (item: CatalogPick) => void;
   onClose: () => void;
 }) {
@@ -208,8 +208,14 @@ export function LotStickerPicker({ onUse, onUseCatalogItem, onClose }: {
   async function use() {
     if (!selection.length || !canvasRef.current) return;
     await render();
+    // Prizm/Gold vão por código: ao salvar, o banco liga o lote ao item do
+    // catálogo e reserva o saldo. Legends (figurinha) não tem item de estoque.
+    const catalogoCodigos: Array<{ formato: "prizm" | "gold_crumple"; codigo: string }> = selection.flatMap((s): Array<{ formato: "prizm" | "gold_crumple"; codigo: string }> =>
+      s.source === "prizm" ? [{ formato: "prizm" as const, codigo: s.item.codigo }]
+      : s.source === "gold" ? [{ formato: "gold_crumple" as const, codigo: s.item.codigo }]
+      : []);
     canvasRef.current.toBlob(blob => {
-      if (blob) onUse(blob, mixedTitle(selection));
+      if (blob) onUse(blob, mixedTitle(selection), catalogoCodigos);
       else setError("Não foi possível gerar a imagem.");
     }, "image/jpeg", 0.9);
   }
