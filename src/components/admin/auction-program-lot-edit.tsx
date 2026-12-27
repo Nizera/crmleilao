@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { updateAuctionProgramLot } from "@/app/actions/auction-programming";
 import { pollOptionCents,type ProgramLot } from "@/lib/auction-programming";
+import { LotPriceGuideHint } from "@/components/admin/lot-price-guide-hint";
 
 // Editar lote ainda na fila (não abriu), mesmo com o leilão rodando.
 // Inicial/incremento recalculam as opções da enquete mantendo a quantidade;
@@ -51,6 +52,7 @@ export function AuctionProgramLotEdit({programId,modality,lot}:{programId:string
    <label className="flex items-end gap-2 pb-2 text-xs">
     <input type="checkbox" checked={buyNow} onChange={e=>setBuyNow(e.target.checked)}/>Imediato na última opção</label>
   </div>
+  <LotPriceGuideHint title={title} startCents={Math.round(Number(start)*100)||0} catalogoIds={lot.catalogo_ids??[]} onApply={cents=>setStart(String(cents/100))}/>
   {preview&&<p className="text-xs text-muted-foreground">Opções: {preview}</p>}
   {error&&<p role="alert" className="text-xs text-red-600">{error}</p>}
   <div className="flex gap-2">
