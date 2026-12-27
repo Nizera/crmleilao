@@ -70,7 +70,7 @@ const categories = [
 ] as const;
 type Phase = "closed" | "opening" | "revealed";
 
-export function EnvelopeStudio({ embedded = false, packCount = 1, onOpenNext, nextPackName, onBatchOpen, onReveal, onCollection, onExit, reward, packName, packImage = "/envelopes/envelope-master-v1.webp", cardBackImage = "/envelopes/card-back-v1.webp" }: { embedded?: boolean; packCount?: number; onOpenNext?: () => void; nextPackName?: string; onBatchOpen?: (sound: boolean) => Promise<void>; packName?: string; packImage?: string; cardBackImage?: string; reward?: { player: string; rarity: string }; onReveal?: () => void; onCollection?: () => void; onExit?: () => void }) {
+export function EnvelopeStudio({ embedded = false, packCount = 1, onOpenNext, nextPackName, nextLoading = false, onBatchOpen, onReveal, onCollection, onExit, reward, packName, packImage = "/envelopes/envelope-master-v1.webp", cardBackImage = "/envelopes/card-back-v1.webp" }: { embedded?: boolean; packCount?: number; onOpenNext?: () => void; nextPackName?: string; nextLoading?: boolean; onBatchOpen?: (sound: boolean) => Promise<void>; packName?: string; packImage?: string; cardBackImage?: string; reward?: { player: string; rarity: string }; onReveal?: () => void; onCollection?: () => void; onExit?: () => void }) {
   const Root = embedded ? "section" : "main";
   const [category, setCategory] = useState(0);
   const [phase, setPhase] = useState<Phase>("closed");
@@ -79,6 +79,7 @@ export function EnvelopeStudio({ embedded = false, packCount = 1, onOpenNext, ne
   const [sound, setSound] = useEnvelopeSound();
   const [tilt, setTilt] = useState({ x: 0, y: 0 });
   const [back, setBack] = useState(false);
+  const [skipped, setSkipped] = useState(false);
   const cardDrag = useRef<{ id: number; x: number; y: number } | null>(null);
   const collection = useRef<HTMLDialogElement | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -96,10 +97,11 @@ export function EnvelopeStudio({ embedded = false, packCount = 1, onOpenNext, ne
       playEnvelopeSound(audio.current, effect);
     } catch { /* O áudio é opcional. */ }
   }
-  function finish() {
+  function finish(fromSkip = false) {
     if (timer.current) clearTimeout(timer.current);
     if (!opening.current || notified.current) return;
     notified.current = true;
+    if (fromSkip) setSkipped(true);
     setPhase("revealed");
     chime(reward?.rarity ?? "Dourada");
     onReveal?.();
@@ -146,14 +148,15 @@ export function EnvelopeStudio({ embedded = false, packCount = 1, onOpenNext, ne
     if (!opening.current) return;
     setLoading(false);
     setImageError("");
-    setPhase("opening"); timer.current = setTimeout(finish, 2900);
+    setSkipped(false);
+    setPhase("opening"); timer.current = setTimeout(() => finish(), 2500);
   }
   function reset(index = category) {
     if (timer.current) clearTimeout(timer.current);
-    opening.current = false; notified.current = false; setPhase("closed"); setCategory(index); collection.current?.close();
+    opening.current = false; notified.current = false; setSkipped(false); setPhase("closed"); setCategory(index); collection.current?.close();
     setTilt({ x: 0, y: 0 }); setBack(false); cardDrag.current = null;
   }
-  return <Root className={`${styles.studio}${embedded ? " envelope-inPanel" : ""}`} data-edition={edition.id} data-phase={phase} data-motion="full" data-rarity={reward?.rarity}>
+  return <Root className={`${styles.studio}${embedded ? " envelope-inPanel" : ""}`} data-edition={edition.id} data-phase={phase} data-skip={skipped} data-motion="full" data-rarity={reward?.rarity}>
     {!embedded && <div className={styles.notice}>ESTÚDIO VISUAL <span>Prévia local · sem compra, sorteio ou movimentação de dados</span></div>}
     {!embedded && <header className={styles.header}>
       <div className={styles.brand}><Image src="/brand/crest-v2.webp" width={48} height={56} alt="Brasão Os Caras das Legends" unoptimized /><span>OS CARAS<br />DAS LEGENDS</span></div>
@@ -213,9 +216,9 @@ export function EnvelopeStudio({ embedded = false, packCount = 1, onOpenNext, ne
           <div className={styles.status} role="status" aria-live="polite">{phase === "revealed" ? <><Check size={16} /> {reward ? `${reward.player} · ${reward.rarity}` : "Messi Ouro · resultado fixo de demonstração"}</> : <><Sparkles size={16} />{phase === "opening" ? "Abrindo seu envelope" : "Deslize o lacre ou toque para abrir"}</>}</div>
           {phase === "closed" && <button type="button" disabled={loading} className={styles.primary} onClick={() => openEnvelope()}>{loading ? "Preparando sua figurinha…" : packCount > 1 ? "Abrir pacotinhos" : "Abrir pacotinho"} <ArrowRight size={18} /></button>}
           {imageError && <p role="alert">{imageError}</p>}
-          {phase === "opening" && !onBatchOpen && <button type="button" className={styles.secondary} onClick={finish}>Pular animação <ChevronRight size={18} /></button>}
-          {phase === "revealed" && <div className={styles.resultButtons}>{onOpenNext && <button type="button" className={styles.primary} onClick={onOpenNext}>
-            Abrir outro{nextPackName ? ` · ${nextPackName}` : ""} <ArrowRight size={17} /></button>}<button type="button" className={styles.primary} onClick={() => onCollection ? onCollection() : collection.current?.showModal()}>{onCollection ? "Ver minha coleção" : "Ver coleção de exemplo"} <Layers3 size={17} /></button><button type="button" className={styles.replay} onClick={() => onExit ? onExit() : reset()}><RotateCcw size={16} /> {onExit ? "Voltar aos meus envelopes" : "Abrir novamente"}</button></div>}
+          {phase === "opening" && !onBatchOpen && <button type="button" className={styles.secondary} onClick={() => finish(true)}>Pular animação <ChevronRight size={18} /></button>}
+          {phase === "revealed" && <div className={styles.resultButtons}>{onOpenNext && <button type="button" className={styles.primary} disabled={nextLoading} onClick={onOpenNext}>
+            {nextLoading ? "Abrindo o próximo…" : <>Abrir outro{nextPackName ? ` · ${nextPackName}` : ""} <ArrowRight size={17} /></>}</button>}<button type="button" className={styles.primary} onClick={() => onCollection ? onCollection() : collection.current?.showModal()}>{onCollection ? "Ver minha coleção" : "Ver coleção de exemplo"} <Layers3 size={17} /></button><button type="button" className={styles.replay} onClick={() => onExit ? onExit() : reset()}><RotateCcw size={16} /> {onExit ? "Voltar aos meus envelopes" : "Abrir novamente"}</button></div>}
           {phase === "revealed" && <div className="envelope-inspectControls"><p>Arraste a carta para explorar os reflexos e o ângulo.</p><button type="button" className={styles.secondary} onClick={() => { setBack(value => !value); setTilt({ x: 0, y: 0 }); }}>Ver {back ? "frente" : "verso"} <RotateCcw size={16} /></button></div>}
         </div>
       </section>
