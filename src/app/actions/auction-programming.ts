@@ -1,6 +1,6 @@
 "use server";
 import { revalidatePath } from "next/cache";
-import { requireAdmin } from "@/lib/dal";
+import { requireAdmin, searchVariedades } from "@/lib/dal";
 import { rethrowIfRedirect } from "@/lib/result";
 import { saveProgram } from "@/lib/auction-programming-server";
 import { programSchema,programValidationMessage } from "@/lib/auction-programming";
@@ -55,4 +55,11 @@ export async function approveAuctionPoll(id:string) {
   revalidatePath("/admin/programacao");revalidatePath(`/admin/programacao/${id}`);revalidatePath("/admin/dashboard");
   return {ok:true as const,data:data as {id:string;status:string;approval_state:string;revision:number;command:string|null}};
  }catch(e){rethrowIfRedirect(e);return {ok:false as const,error:e instanceof Error?e.message:"Não foi possível aprovar a apuração."};}
+}
+
+export async function searchVariedadesAction(query:string) {
+ try{await requireAdmin();
+  if(typeof query!=="string"||query.length>80)return {ok:false as const,error:"Busca inválida."};
+  return {ok:true as const,data:await searchVariedades(query)};
+ }catch(e){rethrowIfRedirect(e);return {ok:false as const,error:e instanceof Error?e.message:"Não foi possível buscar Variedades."};}
 }

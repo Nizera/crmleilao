@@ -15,8 +15,8 @@ export default async function EstoquePage({
   const page = Math.max(1, Number(first(params.p)) || 1);
   const boxesPage = Math.max(1, Number(first(params.bp)) || 1);
   const catalogFormato = first(params.formato) === "gold_crumple" || first(params.t) === "catalogo-gold"
-    ? "gold_crumple" : "prizm";
-  const rawTab = ["movimentos", "caixas", "catalogo", "catalogo-gold"].includes(first(params.t)) ? first(params.t) : "saldo";
+    ? "gold_crumple" : first(params.formato) === "legends" || first(params.t) === "variedades" ? "legends" : "prizm";
+  const rawTab = ["movimentos", "caixas", "catalogo", "catalogo-gold", "variedades"].includes(first(params.t)) ? first(params.t) : "saldo";
   const tab = rawTab === "catalogo" && catalogFormato === "gold_crumple" ? "catalogo-gold" : rawTab;
   const catalogQuery = first(params.q);
   const catalogTipo = first(params.tipo);
@@ -27,7 +27,7 @@ export default async function EstoquePage({
     tab === "caixas"
       ? listLotsInCustomerBoxes(boxesPage)
       : Promise.resolve({ rows: [], total: 0, page: 1, pageSize: 25 }),
-    tab === "catalogo" || tab === "catalogo-gold"
+    tab === "catalogo" || tab === "catalogo-gold" || tab === "variedades"
       ? listCatalogStock({ query: catalogQuery, tipo: catalogTipo, formato: catalogFormato, page: Math.max(1, Number(first(params.cp)) || 1) })
       : Promise.resolve({ rows: [], total: 0, page: 1, pageSize: 60 }),
   ]);

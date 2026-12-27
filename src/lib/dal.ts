@@ -18,6 +18,7 @@ import {
 } from "@/lib/freight";
 import { hashInviteToken } from "@/lib/invites";
 import { loadNotes } from "@/lib/notes";
+import { PROGRAM_IMAGE_PATH_RE } from "@/lib/auction-programming";
 import { customerIssueExpression, type CustomerIssue } from "@/lib/admin-list-filters";
 import { LOT_SORTS, normalizeLotSort, type LotSort } from "@/lib/lot-sort";
 import type { Shipment, ShipmentStatus } from "@/lib/shipments";
@@ -705,10 +706,12 @@ export const listLotItems = cache(
   },
 );
 
-export type CatalogFormato = "prizm" | "gold_crumple";
+export type CatalogFormato = "prizm" | "gold_crumple" | "legends";
 export type CatalogStockRow = {
   id: string; formato: CatalogFormato; codigo: string; nome: string; selecao: string;
-  tipo: "base" | "extra"; imagem_url: string | null; qty_on_hand: number;
+  tipo: "base" | "extra"; imagem_url: string | null; qty_on_hand: number; preco_cents: number | null;
+  peso_kg: number | null; altura_cm: number | null; largura_cm: number | null;
+  comprimento_cm: number | null; caixa_indicada: string | null;
 };
 export type CatalogStockPage = { rows: CatalogStockRow[]; total: number; page: number; pageSize: number };
 
@@ -716,10 +719,10 @@ export type CatalogStockPage = { rows: CatalogStockRow[]; total: number; page: n
 export async function listCatalogStock(opts: { query?: string; tipo?: string; page?: number; formato?: string } = {}): Promise<CatalogStockPage> {
   const pageSize = 60;
   const page = Math.max(1, opts.page ?? 1);
-  const formato: CatalogFormato = opts.formato === "gold_crumple" ? "gold_crumple" : "prizm";
+  const formato: CatalogFormato = opts.formato === "gold_crumple" ? "gold_crumple" : opts.formato === "legends" ? "legends" : "prizm";
   const supabase = await createClient();
   let query = supabase.from("catalogo_figurinhas")
-    .select("id,formato,codigo,nome,selecao,tipo,imagem_url,estoque:catalogo_estoque(qty_on_hand)", { count: "exact" })
+    .select("id,formato,codigo,nome,selecao,tipo,imagem_url,preco_cents,peso_kg,altura_cm,largura_cm,comprimento_cm,caixa_indicada,estoque:catalogo_estoque(qty_on_hand)", { count: "exact" })
     .eq("formato", formato).eq("ativo", true);
   if (opts.tipo === "base" || opts.tipo === "extra") query = query.eq("tipo", opts.tipo);
   const q = (opts.query ?? "").trim().replace(/[%_,()]/g, " ");
@@ -731,10 +734,45 @@ export async function listCatalogStock(opts: { query?: string; tipo?: string; pa
   const rows = ((data ?? []) as unknown as Array<Record<string, unknown>>).map(r => {
     const est = Array.isArray(r.estoque) ? r.estoque[0] : r.estoque;
     return { id: r.id, formato: r.formato, codigo: r.codigo, nome: r.nome, selecao: r.selecao, tipo: r.tipo,
-      imagem_url: r.imagem_url ?? null,
+      imagem_url: r.imagem_url ?? null, preco_cents: (r.preco_cents as number | null) ?? null,
+      peso_kg: (r.peso_kg as number | null) ?? null, altura_cm: (r.altura_cm as number | null) ?? null,
+      largura_cm: (r.largura_cm as number | null) ?? null, comprimento_cm: (r.comprimento_cm as number | null) ?? null,
+      caixa_indicada: (r.caixa_indicada as string | null) ?? null,
       qty_on_hand: Number((est as { qty_on_hand?: number } | null)?.qty_on_hand ?? 0) } as CatalogStockRow;
   });
   return { rows, total: count ?? rows.length, page, pageSize };
+}
+
+export type VariedadeItem = {
+  id: string; codigo: string; title: string; startCents: number | null; imagePath: string | null; imageUrl: string | null;
+};
+function variedadeItem(data: Record<string, unknown>): VariedadeItem {
+  const imageUrl = (data.imagem_url as string | null) ?? null;
+  const path = imageUrl?.match(/\/lot-images\/(.+)$/)?.[1] ?? null;
+  return { id: data.id as string, codigo: data.codigo as string, title: data.nome as string,
+    startCents: (data.preco_cents as number | null) ?? null, imageUrl,
+    imagePath: path && PROGRAM_IMAGE_PATH_RE.test(path) ? path : null };
+}
+/** Item de Variedades (formato legends) para montar lote na Programação. */
+export async function getVariedade(codigo: string) {
+  const supabase = await createClient();
+  const { data } = await supabase.from("catalogo_figurinhas")
+    .select("id,codigo,nome,imagem_url,preco_cents").eq("formato", "legends")
+    .eq("codigo", codigo.toUpperCase()).eq("ativo", true).maybeSingle();
+  if (!data) return null;
+  const item = variedadeItem(data as Record<string, unknown>);
+  return { title: item.title, startCents: item.startCents ?? 500, imagePath: item.imagePath, catalogoId: item.id };
+}
+/** Busca de Variedades dentro da Programação (mesmo catálogo do Estoque). */
+export async function searchVariedades(query: string): Promise<VariedadeItem[]> {
+  const supabase = await createClient();
+  let q = supabase.from("catalogo_figurinhas")
+    .select("id,codigo,nome,imagem_url,preco_cents").eq("formato", "legends").eq("ativo", true);
+  const term = query.trim().replace(/[%_,()]/g, " ");
+  if (term) q = q.or(`codigo.ilike.%${term}%,nome.ilike.%${term}%`);
+  const { data, error } = await q.order("codigo", { ascending: true }).limit(60);
+  if (error) throw new Error(`Falha ao buscar Variedades: ${error.message}`);
+  return ((data ?? []) as Array<Record<string, unknown>>).map(variedadeItem);
 }
 
 export type StockMovementPage = {

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { toast } from "sonner";
 
-import { adjustCatalogStock, adjustStock } from "@/app/actions/stock";
+import { adjustCatalogStock, adjustStock, deleteCatalogItem, updateCatalogItem, updateCatalogPackaging } from "@/app/actions/stock";
 import { Button } from "@/components/ui/button";
 import { DateBR } from "@/components/ui/date-br";
 import { Input } from "@/components/ui/input";
@@ -24,7 +24,7 @@ import {
   TabsList,
   TabsTrigger,
 } from "@/components/ui/tabs";
-import type { CatalogFormato, CatalogStockPage, MovedLotBoxPage, StockMovementPage } from "@/lib/dal";
+import type { CatalogFormato, CatalogStockPage, CatalogStockRow, MovedLotBoxPage, StockMovementPage } from "@/lib/dal";
 import {
   COLOR_DOT,
   COLOR_LABELS,
@@ -52,9 +52,108 @@ type MatrixRow = {
   cells: Partial<Record<string, StockItem>>;
 };
 
+function PackagingForm({ row, pending, startTransition }: { row: CatalogStockRow; pending: boolean; startTransition: (fn: () => Promise<void>) => void }) {
+  const num = (v: number | null) => v === null ? "" : String(v).replace(".", ",");
+  return (
+    <form action={(fd) => startTransition(async () => {
+      const r = await updateCatalogPackaging(fd);
+      if (!r.ok) toast.error(r.error); else toast.success(`Embalagem de ${r.data.codigo} salva. Ela pré-preenche a etiqueta.`);
+    })} className="grid gap-1.5">
+      <input type="hidden" name="catalogo_id" value={row.id} />
+      <div className="grid grid-cols-4 gap-1">
+        <Input name="peso_kg" inputMode="decimal" placeholder="kg" defaultValue={num(row.peso_kg)} className="h-8 px-1.5 text-xs" aria-label={`Peso kg ${row.codigo}`} title="Peso (kg)" />
+        <Input name="altura_cm" inputMode="decimal" placeholder="alt cm" defaultValue={num(row.altura_cm)} className="h-8 px-1.5 text-xs" aria-label={`Altura cm ${row.codigo}`} title="Altura (cm)" />
+        <Input name="largura_cm" inputMode="decimal" placeholder="larg cm" defaultValue={num(row.largura_cm)} className="h-8 px-1.5 text-xs" aria-label={`Largura cm ${row.codigo}`} title="Largura (cm)" />
+        <Input name="comprimento_cm" inputMode="decimal" placeholder="comp cm" defaultValue={num(row.comprimento_cm)} className="h-8 px-1.5 text-xs" aria-label={`Comprimento cm ${row.codigo}`} title="Comprimento (cm)" />
+      </div>
+      <div className="flex gap-1">
+        <Input name="caixa_indicada" placeholder="Caixa indicada (ex.: caixa álbum)" defaultValue={row.caixa_indicada ?? ""} className="h-8 text-xs" aria-label={`Caixa indicada ${row.codigo}`} />
+        <Button type="submit" size="sm" variant="outline" disabled={pending}>Salvar</Button>
+      </div>
+    </form>
+  );
+}
+
+function CatalogItemActions({ row, pending, startTransition }: { row: CatalogStockRow; pending: boolean; startTransition: (fn: () => Promise<void>) => void }) {
+  const [editing, setEditing] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const num = (v: number | null) => v === null ? "" : String(v).replace(".", ",");
+  const preco = row.preco_cents === null ? "" : (row.preco_cents / 100).toFixed(2).replace(".", ",");
+  return (
+    <div className="grid gap-2">
+      <div className="flex gap-1">
+        <Button type="button" size="sm" variant="outline" disabled={pending} onClick={() => { setEditing(!editing); setConfirming(false); }}>
+          {editing ? "Fechar edição" : "Editar"}
+        </Button>
+        <Button type="button" size="sm" variant="outline" disabled={pending}
+          className="text-destructive hover:text-destructive"
+          onClick={() => { setConfirming(!confirming); setEditing(false); }}>
+          Excluir
+        </Button>
+      </div>
+      {confirming && (
+        <form action={(fd) => startTransition(async () => {
+          const r = await deleteCatalogItem(fd);
+          if (!r.ok) { toast.error(r.error); return; }
+          setConfirming(false);
+          toast.success(r.data.archived
+            ? `${r.data.codigo} arquivado (${r.data.reason}). Ele some das buscas, sem apagar lotes nem histórico.`
+            : `${r.data.codigo} excluído.`);
+        })} className="grid gap-2 rounded-md border border-destructive/40 p-2">
+          <input type="hidden" name="catalogo_id" value={row.id} />
+          <p className="text-xs">
+            Excluir <strong>{row.nome}</strong> ({row.codigo})? Se tiver saldo ou vínculo em programação,
+            ele será arquivado em vez de apagado, para não quebrar lotes nem histórico.
+          </p>
+          <div className="flex gap-1">
+            <Button type="submit" size="sm" variant="destructive" disabled={pending}>Confirmar exclusão</Button>
+            <Button type="button" size="sm" variant="ghost" disabled={pending} onClick={() => setConfirming(false)}>Cancelar</Button>
+          </div>
+        </form>
+      )}
+      {editing && (
+        <form action={(fd) => startTransition(async () => {
+          const r = await updateCatalogItem(fd);
+          if (!r.ok) { toast.error(r.error); return; }
+          setEditing(false);
+          toast.success(`Item ${r.data.codigo} atualizado.`);
+        })} className="grid gap-2 rounded-md border p-2">
+          <input type="hidden" name="catalogo_id" value={row.id} />
+          <div className="grid gap-1">
+            <Label htmlFor={`nome-${row.id}`}>Nome</Label>
+            <Input id={`nome-${row.id}`} name="nome" defaultValue={row.nome} required maxLength={160} className="h-8 text-xs" />
+          </div>
+          <div className="grid grid-cols-2 gap-1">
+            <div className="grid gap-1">
+              <Label htmlFor={`preco-${row.id}`}>Inicial ref. (R$)</Label>
+              <Input id={`preco-${row.id}`} name="preco" inputMode="decimal" placeholder="45,90" defaultValue={preco} className="h-8 text-xs" />
+            </div>
+            <div className="grid gap-1">
+              <Label htmlFor={`foto-${row.id}`}>Trocar foto</Label>
+              <Input id={`foto-${row.id}`} name="foto" type="file" accept="image/jpeg,image/png,image/webp" className="h-8 text-xs" />
+            </div>
+          </div>
+          <div className="grid grid-cols-4 gap-1">
+            <Input name="peso_kg" inputMode="decimal" placeholder="kg" defaultValue={num(row.peso_kg)} className="h-8 px-1.5 text-xs" aria-label={`Peso kg ${row.codigo}`} title="Peso (kg)" />
+            <Input name="altura_cm" inputMode="decimal" placeholder="alt cm" defaultValue={num(row.altura_cm)} className="h-8 px-1.5 text-xs" aria-label={`Altura cm ${row.codigo}`} title="Altura (cm)" />
+            <Input name="largura_cm" inputMode="decimal" placeholder="larg cm" defaultValue={num(row.largura_cm)} className="h-8 px-1.5 text-xs" aria-label={`Largura cm ${row.codigo}`} title="Largura (cm)" />
+            <Input name="comprimento_cm" inputMode="decimal" placeholder="comp cm" defaultValue={num(row.comprimento_cm)} className="h-8 px-1.5 text-xs" aria-label={`Comprimento cm ${row.codigo}`} title="Comprimento (cm)" />
+          </div>
+          <Input name="caixa_indicada" placeholder="Caixa indicada (ex.: caixa álbum)" defaultValue={row.caixa_indicada ?? ""} className="h-8 text-xs" aria-label={`Caixa indicada ${row.codigo}`} />
+          <div className="flex gap-1">
+            <Button type="submit" size="sm" disabled={pending}>Salvar item</Button>
+            <Button type="button" size="sm" variant="ghost" disabled={pending} onClick={() => setEditing(false)}>Cancelar</Button>
+          </div>
+        </form>
+      )}
+    </div>
+  );
+}
+
 export function StockView({ stock, movements, movedLots, catalog, catalogQuery = "", catalogTipo = "", catalogFormato = "prizm", tab = "saldo" }: Props) {
   const isGold = catalogFormato === "gold_crumple";
-  const catalogTab = isGold ? "catalogo-gold" : "catalogo";
+  const isVariedades = catalogFormato === "legends";
+  const catalogTab = isGold ? "catalogo-gold" : isVariedades ? "variedades" : "catalogo";
   const [selected, setSelected] = useState<StockItem | null>(null);
   const [pending, startTransition] = useTransition();
 
@@ -102,7 +201,7 @@ export function StockView({ stock, movements, movedLots, catalog, catalogQuery =
     });
   };
 
-  const activeTab = ["movimentos", "caixas", "catalogo", "catalogo-gold"].includes(tab) ? tab : "saldo";
+  const activeTab = ["movimentos", "caixas", "catalogo", "catalogo-gold", "variedades"].includes(tab) ? tab : "saldo";
 
   return (
     <div className="flex flex-1 flex-col gap-6 p-4 md:gap-8 md:p-6">
@@ -137,6 +236,7 @@ export function StockView({ stock, movements, movedLots, catalog, catalogQuery =
           <TabsTrigger value="caixas">Caixas ({movedLots.total})</TabsTrigger>
           <TabsTrigger value="catalogo" asChild><Link href="?t=catalogo&formato=prizm">Catálogo Prizm</Link></TabsTrigger>
           <TabsTrigger value="catalogo-gold" asChild><Link href="?t=catalogo-gold&formato=gold_crumple">Catálogo Gold Crumple</Link></TabsTrigger>
+          <TabsTrigger value="variedades" asChild><Link href="?t=variedades&formato=legends">Variedades</Link></TabsTrigger>
         </TabsList>
 
         <TabsContent value="saldo" className="flex flex-col gap-4 pt-4">
@@ -272,7 +372,7 @@ export function StockView({ stock, movements, movedLots, catalog, catalogQuery =
 
                 {rows.length === 0 && (
                   <TableRow>
-                    <TableCell colSpan={7} className="h-32 text-center">
+                    <TableCell colSpan={8} className="h-32 text-center">
                       <span className="text-muted-foreground">
                         Catálogo vazio — aplique a migração
                         0003_stock.sql para semear os 80 SKUs.
@@ -431,6 +531,47 @@ export function StockView({ stock, movements, movedLots, catalog, catalogQuery =
           )}
         </TabsContent>
 
+        <TabsContent value="variedades" className="flex flex-col gap-4 pt-4">
+          <p className="text-sm text-muted-foreground">
+            Variedades: álbuns, pacotes, kits e outros produtos já leiloados. Monte o lote na Programação com foto, título e inicial de referência preenchidos.
+          </p>
+          <form method="get" className="flex flex-wrap items-end gap-2">
+            <input type="hidden" name="t" value="variedades" />
+            <input type="hidden" name="formato" value="legends" />
+            <div className="grid gap-1.5">
+              <Label htmlFor="variedades-q">Buscar</Label>
+              <Input id="variedades-q" name="q" defaultValue={catalogQuery} placeholder="álbum, pacotinhos, kit…" className="w-64" />
+            </div>
+            <Button type="submit" variant="outline">Buscar</Button>
+            <span className="text-sm text-muted-foreground">{catalog.total} itens</span>
+          </form>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+            {catalog.rows.map((row) => (
+              <div key={row.id} className="flex flex-col gap-2 rounded-lg border p-3">
+                {row.imagem_url ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={row.imagem_url} alt={row.nome} className="aspect-square w-full rounded-md object-cover" loading="lazy" />
+                ) : (
+                  <div className="flex aspect-square w-full items-center justify-center rounded-md bg-muted text-xs text-muted-foreground">Sem foto</div>
+                )}
+                <p className="text-sm font-medium leading-tight">{row.nome}</p>
+                <p className="text-xs text-muted-foreground">
+                  {row.codigo} · Inicial ref.: {row.preco_cents ? `R$ ${(row.preco_cents / 100).toFixed(2).replace(".", ",")}` : "a definir"}
+                </p>
+                <p className="text-xs text-muted-foreground">Saldo: {row.qty_on_hand} un. · Peso (kg) e medidas da caixa (cm):</p>
+                <PackagingForm row={row} pending={pending} startTransition={startTransition} />
+                <CatalogItemActions row={row} pending={pending} startTransition={startTransition} />
+                <Button asChild size="sm" variant="outline" className="mt-auto">
+                  <Link href={`/admin/programacao/novo?catalogo=${row.codigo}&formato=legends`}>Montar lote</Link>
+                </Button>
+              </div>
+            ))}
+            {catalog.rows.length === 0 && (
+              <p className="col-span-full h-28 content-center text-center text-muted-foreground">Nenhum item — confira a busca.</p>
+            )}
+          </div>
+        </TabsContent>
+
         <TabsContent value={catalogTab} className="flex flex-col gap-4 pt-4">
           <p className="text-sm text-muted-foreground">
             {isGold
@@ -461,7 +602,7 @@ export function StockView({ stock, movements, movedLots, catalog, catalogQuery =
               <TableHeader><TableRow>
                 <TableHead>Código</TableHead><TableHead>Nome</TableHead><TableHead>Seleção</TableHead>
                 <TableHead>Tipo</TableHead><TableHead className="text-right">Saldo</TableHead>
-                <TableHead>Ajustar (delta)</TableHead><TableHead>Lote</TableHead>
+                <TableHead>Ajustar (delta)</TableHead><TableHead>Embalagem (kg/cm)</TableHead><TableHead>Item</TableHead><TableHead>Lote</TableHead>
               </TableRow></TableHeader>
               <TableBody>
                 {catalog.rows.map((row) => (
@@ -481,6 +622,12 @@ export function StockView({ stock, movements, movedLots, catalog, catalogQuery =
                         <Button type="submit" size="sm" variant="outline" disabled={pending}>Aplicar</Button>
                       </form>
                     </TableCell>
+                    <TableCell className="min-w-56">
+                      <PackagingForm row={row} pending={pending} startTransition={startTransition} />
+                    </TableCell>
+                    <TableCell className="min-w-56">
+                      <CatalogItemActions row={row} pending={pending} startTransition={startTransition} />
+                    </TableCell>
                     <TableCell>
                       <Button asChild size="sm" variant="ghost">
                         <Link href={`/admin/programacao/novo?catalogo=${row.codigo}&formato=${catalogFormato}`}>Montar lote</Link>
@@ -489,7 +636,7 @@ export function StockView({ stock, movements, movedLots, catalog, catalogQuery =
                   </TableRow>
                 ))}
                 {catalog.rows.length === 0 && (
-                  <TableRow><TableCell colSpan={7} className="h-28 text-center text-muted-foreground">
+                  <TableRow><TableCell colSpan={9} className="h-28 text-center text-muted-foreground">
                     Nenhum item — confira a busca ou a migração do catálogo{isGold ? " Gold Crumple (20261217190000)" : ""}.
                   </TableCell></TableRow>
                 )}

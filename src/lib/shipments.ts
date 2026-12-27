@@ -111,6 +111,32 @@ export function defaultShipmentVolume(lotCount?: number): ShipmentVolume {
   return { height: 10, width: 8, length: 13, weight: 0.3 };
 }
 
+export type CatalogPackaging = {
+  peso_kg: number | null; altura_cm: number | null;
+  largura_cm: number | null; comprimento_cm: number | null;
+  caixa_indicada: string | null;
+};
+/**
+ * Pré-preenchimento da etiqueta a partir dos itens do catálogo dos lotes:
+ * peso soma os itens com peso cadastrado; dimensões vêm do item de maior
+ * caixa (maior volume); caixa indicada é a desse item. Sem nenhum dado
+ * cadastrado, mantém o padrão atual. Tudo continua editável na tela.
+ */
+export function suggestedShipmentVolume(items: CatalogPackaging[]): ShipmentVolume & { caixa: string | null } {
+  const base = defaultShipmentVolume();
+  const weights = items.map(i => i.peso_kg).filter((v): v is number => v !== null && v > 0);
+  const boxed = items.filter(i => i.altura_cm && i.largura_cm && i.comprimento_cm)
+    .sort((a, b) => (b.altura_cm! * b.largura_cm! * b.comprimento_cm!) - (a.altura_cm! * a.largura_cm! * a.comprimento_cm!));
+  const biggest = boxed[0];
+  return {
+    height: biggest?.altura_cm ?? base.height,
+    width: biggest?.largura_cm ?? base.width,
+    length: biggest?.comprimento_cm ?? base.length,
+    weight: weights.length ? Math.round(weights.reduce((a, b) => a + b, 0) * 1000) / 1000 : base.weight,
+    caixa: biggest?.caixa_indicada ?? items.find(i => i.caixa_indicada)?.caixa_indicada ?? null,
+  };
+}
+
 /** Só antes da postagem dá para cancelar (regra da SuperFrete). */
 export function canCancelShipment(status: ShipmentStatus): boolean {
   return status === "pending" || status === "released";
