@@ -8,9 +8,13 @@ export const POLL_DEFAULT_OPTION_COUNT = 5;
 export function pollOptionCents(startCents:number,incrementCents:number,count:number){
  return Array.from({length:Math.min(12,Math.max(2,count))},(_,i)=>startCents+i*incrementCents);
 }
-// Foto do lote: upload da programação, foto do agente ou foto legada do
-// catálogo de Variedades (uuid/arquivo no bucket lot-images).
-export const PROGRAM_IMAGE_PATH_RE = /^((programming|agent)\/[\w-]+\/[\w.-]+|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[\w.-]+)$/;
+// Foto do lote no bucket lot-images. Em 27/12/2026 o rascunho real tinha
+// 13 fotos agent/, 20 catalogo/ (Prizm/Gold, algumas com ?v=) e 18
+// loyalty-rewards/ (Legends) — a regex antiga só aceitava programming/agent/
+// uuid e rejeitava 38 dos 51 lotes ao editar/reordenar pela tela, com erro
+// genérico de um lote só. Aceitar todas as origens reais, sem ".." nem "/"
+// inicial: o vínculo é conferido de novo no banco (save_auction_program).
+export const PROGRAM_IMAGE_PATH_RE = /^((programming|agent)\/[\w-]+\/[\w.-]+|catalogo\/[\w-]+\/[\w.-]+(\?v=[\w.-]+)?|loyalty-rewards\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[\w.-]+|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[\w.-]+)$/;
 export const programLotSchema = z.object({
   id: z.uuid(), title: z.string().trim().min(1,"Informe o título.").max(160,"O título deve ter até 160 caracteres."), description: z.string().max(1200,"A descrição deve ter até 1.200 caracteres.").default(""),
   imagePath: z.string().regex(PROGRAM_IMAGE_PATH_RE).nullable().default(null),
@@ -55,6 +59,8 @@ export const programSchema = z.object({
 export type ProgramInput = z.infer<typeof programSchema>;
 export function programValidationMessage(issues:{path:PropertyKey[];message:string}[]){
  const issue=issues[0];if(!issue)return "Confira os dados da programação.";
+ const photoLots=Array.from(new Set(issues.filter(i=>i.path[0]==="lots"&&typeof i.path[1]==="number"&&(i.path[2]==="imagePath"||i.path[2]==="imagePaths")).map(i=>String(Number(i.path[1])+1).padStart(2,"0"))));
+ if(photoLots.length)return `Foto não reconhecida nos lotes: ${photoLots.join(", ")}. Confira a foto desses lotes antes de salvar.`;
  const field=issue.path.at(-1);const labels:Record<string,string>={title:"título",startCents:"valor inicial",incrementCents:"incremento",buyNowCents:"lance imediato",imagePath:"foto",imagePaths:"fotos",description:"descrição",optionCents:"opções da enquete"};
  if(issue.path[0]==="lots"&&typeof issue.path[1]==="number"){
   const prefix=`Lote ${String(issue.path[1]+1).padStart(2,"0")}`;
@@ -76,6 +82,51 @@ export type ProgramLot = {
  opened_at:string|null;cutoff:string|null;closed_at:string|null;close_reason:string|null;leader_cents:number|null;
  crm_lot_id:string|null;sync_status:string;catalogo_ids?:string[]|null;updated_at:string;poll_issues?:number;leader_label?:string|null;
 };
+
+// Todas as fotos de um lote vindo do banco, na ordem, sem perder nenhuma
+// origem: image_paths manda, image_path entra se faltar e final/display
+// (foto final do agente) nunca é descartada ao abrir para editar — era
+// descartada pelo formulário, que só lia image_path/image_paths.
+export function programLotImagePaths(l:{image_path?:string|null;image_paths?:string[]|null;final_image_path?:string|null;display_image_path?:string|null}):string[]{
+ return Array.from(new Set([...(l.image_paths??[]),...(l.image_path?[l.image_path]:[]),...(l.final_image_path?[l.final_image_path]:[]),...(l.display_image_path?[l.display_image_path]:[])])).slice(0,10);
+}
+export function programLotInputFromDb(l:ProgramLot):ProgramLotInput{
+ const imagePaths=programLotImagePaths(l);
+ return {id:l.id,title:l.title,description:l.description,imagePath:imagePaths[0]??null,imagePaths,
+  startCents:l.start_cents,incrementCents:l.increment_cents,buyNowCents:l.buy_now_cents,
+  optionCents:l.option_cents??null,catalogoIds:l.catalogo_ids??[]};
+}
+// Normaliza sem reordenar: imagePaths manda na ordem (capa é a primeira);
+// imagePath só entra se ainda não estiver na lista.
+export function normalizeProgramLotImages<T extends {imagePath:string|null;imagePaths:string[]}>(l:T):T{
+ const imagePaths=Array.from(new Set([...l.imagePaths,...(l.imagePath?[l.imagePath]:[])])).slice(0,10);
+ return {...l,imagePath:imagePaths[0]??null,imagePaths};
+}
+export function moveProgramLot<T>(lots:T[],index:number,offset:number):T[]{
+ const target=index+offset;if(index<0||target<0||index>=lots.length||target>=lots.length)return lots;
+ const next=[...lots];[next[index],next[target]]=[next[target],next[index]];return next;
+}
+// Clone: ids novos de lote e engineLotId novo por posição, fotos e
+// catalogoIds copiados como estão (o banco vincula a foto ao novo programa,
+// sem re-upload). Nunca zera foto para "anexar depois".
+export function cloneProgramLots(lots:ProgramLotInput[],newProgramId:string,makeId:()=>string=()=>crypto.randomUUID()):ProgramLotInput[]{
+ return lots.map((l,i)=>normalizeProgramLotImages({...l,id:makeId(),engineLotId:`${newProgramId}-${i+1}`,
+  imagePaths:[...l.imagePaths],catalogoIds:[...(l.catalogoIds??[])],optionCents:l.optionCents?[...l.optionCents]:null}));
+}
+export function lotsMissingPhoto(lots:{title:string;imagePath:string|null;imagePaths:string[]}[]){
+ return lots.map((l,i)=>({position:i+1,title:l.title.trim()||"Sem título",missing:!normalizeProgramLotImages(l).imagePaths.length})).filter(l=>l.missing);
+}
+export function missingPhotoMessage(lots:{title:string;imagePath:string|null;imagePaths:string[]}[]):string|null{
+ const missing=lotsMissingPhoto(lots);if(!missing.length)return null;
+ return `Foto obrigatória nos lotes: ${missing.map(l=>`${String(l.position).padStart(2,"0")} — ${l.title}`).join("; ")}. Anexe a foto desses lotes antes de publicar.`;
+}
+// Publicação cancelada antes de qualquer lote abrir (ou erro do agente na
+// publicação) volta a ser rascunho editável/publicável direto, sem clonar.
+// Se algum lote abriu, teve lance ou virou arremate, não reabre.
+export function canReopenProgramAsDraft(p:{status:string;auction_program_lots:Pick<ProgramLot,"execution_status"|"leader_cents"|"crm_lot_id"|"opened_at">[]}):boolean{
+ return (p.status==="cancelled"||p.status==="review")&&p.auction_program_lots.every(l=>
+  ["scheduled","cancelled"].includes(l.execution_status)&&l.leader_cents===null&&!l.crm_lot_id&&!l.opened_at);
+}
 export type ProgramPauseState = "running"|"pausing"|"paused"|"resuming";
 export type AuctionProgram = {
  id:string;title:string;starts_at:string;modality:ProgramModality;ends_at:string|null;status:string;revision:number;source:string;group_jid:string;

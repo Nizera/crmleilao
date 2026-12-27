@@ -1,7 +1,7 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { programSchema,programImagesReady,programShowsOnDashboard,pauseStateOf, type AuctionProgram, type LiveAuctionProgram, type ProgramInput } from "./auction-programming";
+import { programSchema,programImagesReady,programShowsOnDashboard,pauseStateOf,normalizeProgramLotImages,missingPhotoMessage,canReopenProgramAsDraft, type AuctionProgram, type LiveAuctionProgram, type ProgramInput } from "./auction-programming";
 
 export function programScope() {
  const instance=process.env.CRM_AGENT_INSTANCE,groupJid=process.env.CRM_AGENT_GROUP_JID;
@@ -11,8 +11,12 @@ export function programScope() {
 export async function programInitialDate(){return new Date(Date.now()+10*60000).toISOString();}
 export async function saveProgram(input:ProgramInput,actor:string,source:"crm"|"whatsapp"="crm",externalId?:string) {
  const parsed=programSchema.parse(input);
- const p={...parsed,lots:parsed.lots.map(l=>{const imagePaths=[...new Set([...(l.imagePath?[l.imagePath]:[]),...l.imagePaths])].slice(0,10);return {...l,imagePath:imagePaths[0]??null,imagePaths};})};
- if(p.publish&&(Date.parse(p.startsAt)<=Date.now()||!p.lots.length||p.lots.some(l=>!l.imagePaths.length)))throw new Error("Confira o horário futuro e a foto de cada lote.");
+ const p={...parsed,lots:parsed.lots.map(l=>normalizeProgramLotImages(l))};
+ if(p.publish){
+  const missing=missingPhotoMessage(p.lots);if(missing)throw new Error(missing);
+  if(!p.lots.length)throw new Error("Inclua ao menos um lote antes de publicar.");
+  if(Date.parse(p.startsAt)<=Date.now())throw new Error("Escolha um horário futuro para publicar.");
+ }
  const {data,error}=await createAdminClient().rpc("save_auction_program",{
   p_id:p.id,p_revision:p.revision,p_header:{title:p.title,startsAt:p.startsAt,modality:p.modality,endsAt:p.endsAt,...programScope(),source,externalId},
   p_lots:p.lots,p_publish:p.publish,p_actor:actor,
@@ -57,14 +61,20 @@ export async function readBytes(request:Request,limit=3_000_000) {
 export async function uploadProgramImage(programId:string,bytes:Buffer) {
  const db=createAdminClient();const scope=programScope();
  const p=await db.from("auction_programs").select("status,instance,group_jid").eq("id",programId).maybeSingle();
- if(p.error||!p.data||p.data.status!=="draft"||p.data.instance!==scope.instance||p.data.group_jid!==scope.groupJid)throw new Error("Salve o rascunho antes de anexar fotos. Programações publicadas não podem ser alteradas.");
+ if(p.error||!p.data||p.data.instance!==scope.instance||p.data.group_jid!==scope.groupJid)throw new Error("Salve o rascunho antes de anexar fotos. Programações publicadas não podem ser alteradas.");
+ if(p.data.status!=="draft"){
+  // Cancelada antes de abrir (ou erro na publicação): pode anexar foto e
+  // republicar direto, sem clonar a programação.
+  const lots=await db.from("auction_program_lots").select("execution_status,leader_cents,crm_lot_id,opened_at").eq("program_id",programId);
+  if(lots.error||!canReopenProgramAsDraft({status:p.data.status,auction_program_lots:lots.data}))throw new Error("Salve o rascunho antes de anexar fotos. Programações publicadas não podem ser alteradas.");
+ }
  const jpeg=bytes[0]===255&&bytes[1]===216&&bytes[2]===255;
  const png=bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]));
  if(!bytes.length||bytes.length>3_000_000||(!jpeg&&!png))throw new Error("Use uma foto JPEG ou PNG de até 3 MB.");
  const path=`programming/${programId}/${createHash("sha256").update(bytes).digest("hex")}.${jpeg?"jpg":"png"}`;
  const {error}=await db.storage.from("lot-images").upload(path,bytes,{contentType:jpeg?"image/jpeg":"image/png",upsert:true});
  if(error)throw new Error("Não foi possível salvar a foto.");
- const registered=await db.from("auction_program_images").upsert({path,program_id:programId,cleaned_at:null},{onConflict:"path"});
+ const registered=await db.from("auction_program_images").upsert({path,program_id:programId,cleaned_at:null},{onConflict:"path,program_id"});
  if(registered.error)throw new Error("Não foi possível vincular a foto ao rascunho.");
  return path;
 }
@@ -86,7 +96,7 @@ export async function cleanupProgramImages() {
    const result=await db.storage.from("lot-images").remove([path]);if(result.error)continue;
    const cleared=await db.from("auction_program_lots").update({image_path:null,image_paths:[],image_cleaned_at:new Date().toISOString()}).eq("program_id",p.id).contains("image_paths",[path]);
    if(cleared.error)continue;
-   await db.from("auction_program_images").update({cleaned_at:new Date().toISOString()}).eq("path",path);
+   await db.from("auction_program_images").update({cleaned_at:new Date().toISOString()}).eq("path",path).eq("program_id",p.id);
    removed++;
   }
  }

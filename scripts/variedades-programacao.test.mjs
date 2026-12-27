@@ -16,7 +16,10 @@ test('lote aceita foto de Variedades (agent e legada uuid) e catalogoIds', async
   assert.equal(programLotSchema.safeParse({ ...lot, imagePath: 'agent/abc123/foto.jpg', imagePaths: ['agent/abc123/foto.jpg'], catalogoIds: ['22222222-2222-4222-8222-222222222222'] }).success, true);
   assert.equal(programLotSchema.safeParse({ ...lot, imagePath: '3aa75c5b-c05f-41a3-9544-c5e798631501/9968dc90-05d1-4d28-a8d8-f469b9f09220.webp' }).success, true);
   assert.equal(programLotSchema.safeParse({ ...lot, imagePath: '../segredo.jpg' }).success, false);
-  assert.equal(programLotSchema.safeParse({ ...lot, imagePath: 'catalogo/prizm/SCO10.webp' }).success, false);
+  // 27/12/2026: foto do catálogo Prizm/Gold/Legends é origem real do lote;
+  // rejeitá-la travava editar/reordenar o rascunho. Ver auction-program-photo-draft.test.mjs.
+  assert.equal(programLotSchema.safeParse({ ...lot, imagePath: 'catalogo/prizm/SCO10.webp' }).success, true);
+  assert.equal(programLotSchema.safeParse({ ...lot, imagePath: 'catalogo/prizm/SCO10.webp?v=silver20261217' }).success, true);
 });
 test('etiqueta: peso soma, maior caixa manda, sem cadastro mantém padrão', async () => {
   const { suggestedShipmentVolume, defaultShipmentVolume } = await load('src/lib/shipments.ts');
