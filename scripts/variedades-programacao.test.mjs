@@ -28,3 +28,20 @@ test('etiqueta: peso soma, maior caixa manda, sem cadastro mantém padrão', asy
   assert.deepEqual(suggestedShipmentVolume([{ peso_kg: null, altura_cm: null, largura_cm: null, comprimento_cm: null, caixa_indicada: null }]),
     { ...defaultShipmentVolume(), caixa: null });
 });
+test('editar item: preço e medidas validados', async () => {
+  const { parsePrecoCents, parsePositiveNumber } = await load('src/lib/catalog-item.ts');
+  assert.equal(parsePrecoCents('45,90'), 4590);
+  assert.equal(parsePrecoCents('45'), 4500);
+  assert.equal(parsePrecoCents(''), null);
+  assert.throws(() => parsePrecoCents('-1'));
+  assert.equal(parsePositiveNumber('0,45', 'Peso', 100), 0.45);
+  assert.equal(parsePositiveNumber('', 'Peso', 100), null);
+  assert.throws(() => parsePositiveNumber('0', 'Peso', 100));
+  assert.throws(() => parsePositiveNumber('-2', 'Altura', 300));
+});
+test('excluir item: vínculo ou saldo arquiva, livre exclui', async () => {
+  const { catalogDeleteDecision } = await load('src/lib/catalog-item.ts');
+  assert.deepEqual(catalogDeleteDecision({ qtyOnHand: 0, linkedLots: 0 }), { action: 'delete' });
+  assert.equal(catalogDeleteDecision({ qtyOnHand: 0, linkedLots: 3 }).action, 'archive');
+  assert.equal(catalogDeleteDecision({ qtyOnHand: 2, linkedLots: 0 }).action, 'archive');
+});
