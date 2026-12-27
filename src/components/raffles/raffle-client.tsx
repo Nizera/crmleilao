@@ -1,4 +1,5 @@
 "use client";
+import { GuestCheckout } from "./guest-checkout";
 import { RaffleNumberGrid } from "@/components/raffles/raffle-number-grid";
 import { expandRaffleNumberStates, type RaffleNumberStates } from "@/lib/raffle-number-states";
 import { readSelfPaymentStates } from "@/app/actions/payment-status";
@@ -27,7 +28,7 @@ import { usePaymentExpired } from "@/components/client/use-payment-expired";
 
 export type RaffleDetail = { campaign: Raffle; paid: number; reserved: number; results: { title: string; number: number; note: string; evidence: string; status: string }[]; prizes: { id: string; title: string; kind: string; number: number | null; found: boolean; image_urls?: string[] }[]; numbers: { number: number; state: string }[] };
 type ParticipationSelection = { automatic:boolean; selected:number[]; quantity:number };
-export function RaffleParticipation({ detail: d, from, enabled, guest=false, resume=false, buyers=null, numberStates=null }: { numberStates?: RaffleNumberStates | null; buyers?: RaffleBuyer[] | null; detail: RaffleDetail; from: number; enabled: boolean; guest?:boolean; resume?:boolean }) {
+export function RaffleParticipation({ detail: d, from, enabled, guest=false, express=false, resume=false, buyers=null, numberStates=null }: { numberStates?: RaffleNumberStates | null; buyers?: RaffleBuyer[] | null; detail: RaffleDetail; from: number; enabled: boolean; guest?:boolean; express?:boolean; resume?:boolean }) {
   const c = d.campaign; const router = useRouter();
   const numbers=useMemo(()=>{try{return numberStates?expandRaffleNumberStates(numberStates,c.total_numbers):null;}catch{return null;}},[numberStates,c.total_numbers]);
   const [searchNumber,setSearchNumber]=useState(from>0?String(from):"");
@@ -66,7 +67,16 @@ export function RaffleParticipation({ detail: d, from, enabled, guest=false, res
   },[c.status,c.total_numbers,d.paid,pending,router]);
 
   const toggle = (n: number) => { requestKey.current = null; setSelected(current => current.includes(n) ? current.filter(v => v !== n) : current.length < c.max_quantity ? [...current, n] : current); };
+  const [showGuest,setShowGuest]=useState(false);
+  const login=()=>{
+          try {
+            sessionStorage.setItem(raffleIntentKey(c.id),JSON.stringify({automatic,quantity,numbers:selected}));
+            router.push(commerceLoginHref(`/painel/rifas/${c.id}?from=${from}&resume=raffle`));
+          } catch { toast.error("Permita o armazenamento do navegador para continuar com sua seleção."); }
+  };
   return <div className="rf-participation">
+    {showGuest && guest && express && <GuestCheckout login={login} close={()=>setShowGuest(false)}
+      selection={{campaign:c.id,total:quote.total,unit:quote.unit_price,...(automatic?{quantity}:{numbers:selected})}}/>}
     <div className="rf-participation-side grid min-w-0 gap-4">
       <section className="rf-panel grid gap-5"><div className="flex items-start gap-4">
         {images[0] ? <button type="button" onClick={() => setPhoto(0)} aria-label={`Ampliar foto de ${c.title}`} className="aspect-[4/5] w-28 shrink-0 overflow-hidden rounded-xl border bg-muted sm:w-40"><picture><img src={images[0]} alt={c.title} className="size-full object-contain" referrerPolicy="no-referrer" /></picture></button> : <span className="rf-icon-tile"><Gift size={28} /></span>}
@@ -105,19 +115,16 @@ export function RaffleParticipation({ detail: d, from, enabled, guest=false, res
       </>}
       <p className="rf-caption">De {c.min_quantity} a {c.max_quantity} cotas por compra. Participações em rifas não geram Caracoins nem alteram seu elo.</p>
       {tiers.length>0&&<div className="grid gap-2 rounded-xl border border-ouro/30 bg-ouro/5 p-3 text-sm"><strong>Leve mais, pague menos por cota</strong>{tiers.map(t=><p key={t.min_quantity}>A partir de {t.min_quantity} cotas: <strong>{raffleMoney(t.unit_price)} cada</strong></p>)}<p className="text-xs text-muted-foreground">O preço da faixa vale para todas as cotas desta compra.</p>{quote.discount>0&&<p className="text-sm font-semibold text-ouro-ink">Desconto de {raffleMoney(quote.discount)} · {raffleMoney(quote.unit_price)} por cota</p>}</div>}
-      <div className={qty > 0 ? "rf-checkout" : "rf-checkout-empty"} data-guest={guest}><div className="min-w-0"><span className="text-[11px] text-muted-foreground">{qty > 0 ? `${qty} ${qty === 1 ? "cota selecionada" : "cotas selecionadas"}` : "Selecione suas cotas para continuar"}</span>{qty > 0 && <strong className="block text-lg font-bold tracking-tight text-ouro-ink">{raffleMoney(quote.total)}</strong>}</div>{qty > 0 && <Button aria-label={guest ? "Entrar ou criar conta para reservar" : "Reservar e pagar com Pix"} className="h-auto min-h-10 max-w-44 whitespace-normal px-3 py-2 text-xs" disabled={pending || !valid || c.status !== "open" || !enabled} onClick={() => start(async () => {
+      <div className={qty > 0 ? "rf-checkout" : "rf-checkout-empty"} data-guest={guest}><div className="min-w-0"><span className="text-[11px] text-muted-foreground">{qty > 0 ? `${qty} ${qty === 1 ? "cota selecionada" : "cotas selecionadas"}` : "Selecione suas cotas para continuar"}</span>{qty > 0 && <strong className="block text-lg font-bold tracking-tight text-ouro-ink">{raffleMoney(quote.total)}</strong>}</div>{qty > 0 && <Button aria-label={guest && express ? "Continuar pelo WhatsApp ou painel" : guest ? "Entrar ou criar conta para reservar" : "Reservar e pagar com Pix"} className="h-auto min-h-10 max-w-44 whitespace-normal px-3 py-2 text-xs" disabled={pending || !valid || c.status !== "open" || !enabled} onClick={() => start(async () => {
         if (guest) {
-          try {
-            sessionStorage.setItem(raffleIntentKey(c.id),JSON.stringify({automatic,quantity,numbers:selected}));
-            router.push(commerceLoginHref(`/painel/rifas/${c.id}?from=${from}&resume=raffle`));
-          } catch { toast.error("Permita o armazenamento do navegador para continuar com sua seleção."); }
+          if (express) setShowGuest(true); else login();
           return;
         }
         requestKey.current ??= crypto.randomUUID();
         const r = await reserveRaffle({ campaign: c.id, key: requestKey.current, expected_amount:quote.total, expected_unit_price:quote.unit_price, ...(automatic ? { quantity } : { numbers: selected }) });
         if (!r.ok) { toast.error(r.error); router.refresh(); return; }
         router.push(`/painel/rifas?tab=orders&order=${r.data.id}`); router.refresh();
-      })}><Ticket size={16} />{pending ? "Reservando…" : !enabled ? "Compras ainda não liberadas" : c.status !== "open" ? c.status === "closed" ? "Campanha encerrada" : "Vendas pausadas" : guest ? "Continuar" : "Reservar e pagar"}{enabled && c.status === "open" && !pending && <ArrowRight size={14} />}</Button>}{qty > 0 && <p className="rf-checkout-hint"><Clock3 size={11} />{guest ? "Entre para confirmar a reserva de 10 minutos." : "10 minutos para pagar após reservar"}</p>}{c.status !== "open" && <p className="rf-caption">{d.paid >= c.total_numbers ? "Todas as cotas já foram pagas. Aguarde a apuração." : "Esta campanha não está recebendo novas reservas."}</p>}</div>
+      })}><Ticket size={16} />{pending ? "Reservando…" : !enabled ? "Compras ainda não liberadas" : c.status !== "open" ? c.status === "closed" ? "Campanha encerrada" : "Vendas pausadas" : guest ? "Continuar" : "Reservar e pagar"}{enabled && c.status === "open" && !pending && <ArrowRight size={14} />}</Button>}{qty > 0 && <p className="rf-checkout-hint"><Clock3 size={11} />{guest && express ? "Continue sem senha pelo WhatsApp." : guest ? "Entre para confirmar a reserva de 10 minutos." : "10 minutos para pagar após reservar"}</p>}{c.status !== "open" && <p className="rf-caption">{d.paid >= c.total_numbers ? "Todas as cotas já foram pagas. Aguarde a apuração." : "Esta campanha não está recebendo novas reservas."}</p>}</div>
     </section>
     <ImageLightbox images={images.map(src => ({ src, alt: c.title }))} index={photo} onOpenChange={setPhoto} />
   </div>;

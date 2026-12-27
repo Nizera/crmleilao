@@ -18,8 +18,11 @@ export async function ensureRafflePix(order: RaffleOrder, signal?: AbortSignal) 
   if (order.mp_order_id || !["creating", "pending"].includes(order.status)) return;
   const admin = createAdminClient();
   const { data: customer, error } = await admin.from("customers").select("email").eq("id", order.customer_id).single();
-  if (error || !customer?.email) throw new Error("Comprador indisponível.");
-  const payment = await createPixOrder({ amount: Number(order.amount), description: `Rifa Os Caras das Legends · ${order.code}`, externalReference: order.external_reference, payerEmail: customer.email }, { waitForQr: false, signal, expirationMinutes: 30 });
+  if (error || !customer) throw new Error("Comprador indisponível.");
+  const payerEmail = customer.email || (await admin.from("raffle_express")
+    .select("payer_email").eq("order_id", order.id).maybeSingle()).data?.payer_email;
+  if (!payerEmail) throw new Error("Comprador indisponível.");
+  const payment = await createPixOrder({ amount: Number(order.amount), description: `Rifa Os Caras das Legends · ${order.code}`, externalReference: order.external_reference, payerEmail }, { waitForQr: false, signal, expirationMinutes: 30 });
   if (Math.round(payment.amount * 100) !== Math.round(Number(order.amount) * 100)) throw new Error("Pagamento divergente.");
   const { error: saveError } = await admin.from("raffle_orders").update({ mp_order_id: payment.orderId, qr_code: payment.qrCode, qr_code_base64: payment.qrCodeBase64, expires_at: payment.dateOfExpiration }).eq("id", order.id).or(`mp_order_id.is.null,mp_order_id.eq.${payment.orderId}`);
   if (saveError) throw saveError;
