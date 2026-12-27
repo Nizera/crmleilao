@@ -86,6 +86,14 @@ export async function adjustCatalogStock(formData: FormData): Promise<ActionResu
     const { data: current } = await supabase.from("catalogo_estoque")
       .select("qty_on_hand").eq("catalogo_id", parsed.data.catalogo_id).maybeSingle();
     const next = Math.max(0, Number(current?.qty_on_hand ?? 0) + delta);
+    // Reserva da programação: item controlado não cai abaixo do reservado.
+    // (Se a migração da reserva ainda não foi aplicada, segue como antes.)
+    const { data: reservas } = await supabase
+      .rpc("catalogo_reservas", { p_ids: [parsed.data.catalogo_id] });
+    const reserva = Array.isArray(reservas) ? reservas[0] as { qty_reservado?: number; controlado?: boolean } | undefined : undefined;
+    if (reserva?.controlado && next < Number(reserva.qty_reservado ?? 0)) {
+      return failure(`Saldo não pode ficar abaixo do reservado: ${reserva.qty_reservado} un. reservada(s) em programação. Remova o lote ou cancele a programação antes de reduzir.`);
+    }
     const { error } = await supabase.from("catalogo_estoque")
       .upsert({ catalogo_id: parsed.data.catalogo_id, qty_on_hand: next, updated_at: new Date().toISOString() });
     if (error) return failure(`Falha ao ajustar saldo: ${error.message}`);

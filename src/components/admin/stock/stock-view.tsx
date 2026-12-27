@@ -536,7 +536,7 @@ export function StockView({ stock, movements, movedLots, catalog, catalogQuery =
 
         <TabsContent value="variedades" className="flex flex-col gap-4 pt-4">
           <p className="text-sm text-muted-foreground">
-            Variedades: álbuns, pacotes, kits e outros produtos já leiloados. Monte o lote na Programação com foto, título e inicial de referência preenchidos.
+            Variedades: álbuns, pacotes, kits e outros produtos já leiloados. Monte o lote na Programação com foto, título e inicial de referência preenchidos. Item sem saldo lançado monta lote sem reserva; ao lançar saldo, a programação passa a reservar.
           </p>
           <form method="get" className="flex flex-wrap items-end gap-2">
             <input type="hidden" name="t" value="variedades" />
@@ -561,7 +561,7 @@ export function StockView({ stock, movements, movedLots, catalog, catalogQuery =
                 <p className="text-xs text-muted-foreground">
                   {row.codigo} · Inicial ref.: {row.preco_cents ? `R$ ${(row.preco_cents / 100).toFixed(2).replace(".", ",")}` : "a definir"}
                 </p>
-                <p className="text-xs text-muted-foreground">Saldo: {row.qty_on_hand} un. · Peso (kg) e medidas da caixa (cm):</p>
+                <p className="text-xs text-muted-foreground">Saldo: {row.qty_on_hand} un.{row.controlado ? ` · reservado ${row.qty_reservado} · disponível ${row.qty_disponivel}` : " · sem saldo lançado (monta lote sem reserva)"} · Peso (kg) e medidas da caixa (cm):</p>
                 <PackagingForm row={row} pending={pending} startTransition={startTransition} />
                 <CatalogItemActions row={row} pending={pending} startTransition={startTransition} />
                 <Button asChild size="sm" variant="outline" className="mt-auto">
@@ -579,8 +579,8 @@ export function StockView({ stock, movements, movedLots, catalog, catalogQuery =
         <TabsContent value={catalogTab} className="flex flex-col gap-4 pt-4">
           <p className="text-sm text-muted-foreground">
             {isGold
-              ? "Gold Crumple: 980 base. Busque por código (ex.: SCO10), nome ou seleção, ajuste o saldo e monte o lote na Programação."
-              : "Prizm: 980 base + 20 Extra Sticker. Busque por código (ex.: SCO10), nome ou seleção, ajuste o saldo e monte o lote na Programação. Fotos entram em fases."}
+              ? "Gold Crumple: 980 base. Busque por código (ex.: SCO10), nome ou seleção, ajuste o saldo e monte o lote na Programação. Ao salvar a programação, o lote reserva o saldo do item: a mesma unidade não entra em outro lote, e a venda baixa o saldo."
+              : "Prizm: 980 base + 20 Extra Sticker. Busque por código (ex.: SCO10), nome ou seleção, ajuste o saldo e monte o lote na Programação. Ao salvar a programação, o lote reserva o saldo do item: a mesma unidade não entra em outro lote, e a venda baixa o saldo."}
           </p>
           <form method="get" className="flex flex-wrap items-end gap-2">
             <input type="hidden" name="t" value={catalogTab} />
@@ -605,7 +605,7 @@ export function StockView({ stock, movements, movedLots, catalog, catalogQuery =
             <Table>
               <TableHeader><TableRow>
                 <TableHead>Código</TableHead><TableHead>Nome</TableHead><TableHead>Seleção</TableHead>
-                <TableHead>Tipo</TableHead><TableHead className="text-right">Saldo</TableHead>
+                <TableHead>Tipo</TableHead><TableHead className="text-right">Saldo · Reservado · Disponível</TableHead>
                 <TableHead>Ajustar (delta)</TableHead><TableHead>Embalagem (kg/cm)</TableHead><TableHead>Item</TableHead><TableHead>Lote</TableHead>
               </TableRow></TableHeader>
               <TableBody>
@@ -615,7 +615,12 @@ export function StockView({ stock, movements, movedLots, catalog, catalogQuery =
                     <TableCell className="font-medium">{row.nome}</TableCell>
                     <TableCell className="text-muted-foreground">{row.selecao}</TableCell>
                     <TableCell className="text-muted-foreground">{row.tipo === "extra" ? "Extra" : "Base"}</TableCell>
-                    <TableCell className="text-right font-medium tabular-nums">{row.qty_on_hand}</TableCell>
+                    <TableCell className="text-right font-medium tabular-nums">
+                      {row.qty_on_hand}
+                      {row.controlado
+                        ? <span className="block text-xs font-normal text-muted-foreground">reservado {row.qty_reservado} · disponível {row.qty_disponivel}</span>
+                        : <span className="block text-xs font-normal text-muted-foreground">sem saldo lançado</span>}
+                    </TableCell>
                     <TableCell>
                       <form action={(fd) => startTransition(async () => {
                         const r = await adjustCatalogStock(fd);

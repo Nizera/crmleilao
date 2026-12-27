@@ -14,7 +14,15 @@ export default async function Page({searchParams}:{searchParams:Promise<{catalog
   const isGold=formato==="gold_crumple"||formato==="gold-crumple"||formato==="gold";
   const goldItem=codigo&&isGold?GOLD_CRUMPLE_CATALOG.find(i=>i.codigo===codigo.toUpperCase()):undefined;
   const item=codigo&&!isGold&&formato!=="legends"?PRIZM_CATALOG.find(i=>i.codigo===codigo.toUpperCase()):undefined;
-  const presetLot=codigo&&formato==="legends"?await getVariedade(codigo)??undefined:undefined;
-  const presetLotTitle=goldItem?goldCrumpleTitle(goldItem):item?prizmTitle(item):undefined;
-  return <AuctionProgramForm defaultIncrement={settings.bid_increment} initialDate={await programInitialDate()} presetLotTitle={presetLotTitle} presetLot={presetLot}/>;
+  // "Montar lote" do Estoque: Prizm/Gold entram com foto do catálogo e o
+  // código do item, para o salvamento ligar ao estoque e reservar o saldo.
+  const presetCatalogo=goldItem?{title:goldCrumpleTitle(goldItem),startCents:500,
+      imagePath:goldItem.imagem?`catalogo/gold-crumple/${goldItem.codigo}.webp`:null,
+      catalogoCodigos:[{formato:"gold_crumple" as const,codigo:goldItem.codigo}]}
+    :item?{title:prizmTitle(item),startCents:500,
+      imagePath:item.imagem?`catalogo/prizm/${item.codigo}.webp`:null,
+      catalogoCodigos:[{formato:"prizm" as const,codigo:item.codigo}]}
+    :undefined;
+  const presetLot=codigo&&formato==="legends"?await getVariedade(codigo)??undefined:presetCatalogo;
+  return <AuctionProgramForm defaultIncrement={settings.bid_increment} initialDate={await programInitialDate()} presetLot={presetLot}/>;
 }
