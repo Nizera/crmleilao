@@ -10,7 +10,7 @@ function server(pilot=false,publicNatal=false) {
     let offset=0,end=0,head=false,ready=false;
     const q={
       select(fields,opts){head=!!opts?.head;return q},
-      eq(){return q},not(){return q},or(){return q},
+      eq(){return q},gt(){return q},not(){return q},or(){return q},
       is(key){if(key==="opened_at")ready=true;return q},
       order(){return q},limit(){return q},range(a,b){offset=a;end=b;return q},
       single:async()=>({data:table==="envelope_settings"?{enabled:true}:[],error:null}),

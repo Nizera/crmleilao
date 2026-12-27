@@ -12,6 +12,7 @@ function harness({allowed=true,pilot=true,simulation=false,environment='producti
   let loads=0;
   const exports={};
   vm.runInNewContext(code,{exports,process:{env:{NODE_ENV:environment}},require(name){
+    if(name==='lucide-react')return {};
     if(name==='react/jsx-runtime')return jsx;
     if(name==='next/navigation')return {notFound(){throw new Error('not found')}};
     if(name==='next/link')return {default:'a'};

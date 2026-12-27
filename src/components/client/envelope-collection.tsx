@@ -6,11 +6,15 @@ import { envelopeCardBack, envelopeCollectionOptions, type EnvelopeCollection } 
 import { envelopePackImage } from "@/lib/envelope-pack-image";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { z } from "zod";
-import { ArrowRight, Package, PackageOpen, Search, Sparkles, Trash2, X } from "lucide-react";
+import { ArrowRight, Package, PackageOpen, Search, Layers3, Trash2, X } from "lucide-react";
 import { packs, drawEnvelopeReward, type Pack } from "@/lib/envelope-demo";
 import { envelopeSimulationSeed, addNatalSimulationSeed } from "@/lib/envelope-simulation-seed";
 import { EnvelopeStudio } from "@/components/concepts/envelope-studio";
 import { EnvelopeStack } from "./envelope-stack";
+import { EnvelopeAlbums } from "./envelope-albums";
+import { DiscoveryBadge } from "./envelope-discovery";
+import { albumProgress, buildAlbum, openingStatuses } from "@/lib/envelope-album";
+import { BookOpen, ChevronRight } from "lucide-react";
 import { EnvelopeRarities } from "./envelope-rarities";
 import "./envelope-client.css";
 
@@ -18,6 +22,12 @@ const rewardSchema = z.object({ player: z.string(), rarity: z.string() });
 const recordSchema = z.object({ pack: z.enum(["lendas", "estrelas", "desafiante", "natal"]).optional(), reward: rewardSchema.optional(), id: z.string(), createdAt: z.string().datetime(), openedAt: z.string().datetime().nullable() });
 const savedSchema = z.array(recordSchema);
 type DemoEnvelope = z.infer<typeof recordSchema>;
+
+function simulationHistory(rows:DemoEnvelope[]){
+  return rows.flatMap(e=>e.openedAt&&e.reward?[{
+    id:e.id,edition:e.pack??"lendas",openedAt:e.openedAt,...e.reward,
+  }]:[]);
+}
 
 function createDemoStore(storageKey: string, initial: DemoEnvelope[] = []) {
   let memory = initial.length ? JSON.stringify(initial) : "";
@@ -77,6 +87,15 @@ export function ClientEnvelopeCollection({ customerId, administrativeSimulation 
   }, [administrativeSimulation, raw, store]);
   const [tab, setTab] = useState<"catalog" | "envelopes" | "collection">(administrativeSimulation ? "envelopes" : "catalog");
   const [active, setActive] = useState<string | null>(null);
+  const [albumId,viewAlbum]=useState<string|null>(null);
+  const albumBack=useRef<HTMLButtonElement>(null);
+  useEffect(()=>{
+    if(!albumId)return;
+    albumBack.current?.focus({preventScroll:true});
+    albumBack.current?.scrollIntoView({block:"start"});
+  },[albumId]);
+  const history=useMemo(()=>simulationHistory(envelopes),[envelopes]);
+  const statuses=useMemo(()=>history.length?openingStatuses(history,history.map(h=>h.id)):new Map<string,never>(),[history]);
   const [pack, setPack] = useState<Pack>("lendas");
   const [quantity, setQuantity] = useState(1);
   const [query, setQuery] = useState("");
@@ -89,6 +108,7 @@ export function ClientEnvelopeCollection({ customerId, administrativeSimulation 
   const nextEnvelope = unopened.find(e => e.id !== active && (e.pack ?? "lendas") === (activeEnvelope?.pack ?? "lendas")) ?? unopened.find(e => e.id !== active);
   const collection = envelopes.filter(e => e.openedAt).sort((a, b) => b.openedAt!.localeCompare(a.openedAt!));
   const rewardOf = (e: DemoEnvelope) => e.reward ?? { player: "Lionel Messi", rarity: "Dourada" };
+  const editionId=activeEnvelope?.pack??"lendas";
   const matching = collection.filter(e => {
     const reward = rewardOf(e);
     return (collectionFilter === "all" || collectionFilter === (e.pack ?? "lendas")) && (reward.player + " " + reward.rarity + " " + packs[e.pack ?? "lendas"].name).toLowerCase().includes(query.toLowerCase().trim());
@@ -128,7 +148,20 @@ export function ClientEnvelopeCollection({ customerId, administrativeSimulation 
   const money = (value: number) => value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
   const date = (value: string) => new Date(value).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
   if (raw === null) return <p role="status">Carregando seus pacotinhos…</p>;
+  if(albumId){
+    const albums=Object.entries(packs).map(([id,edition])=>buildAlbum({id,...edition},history));
+    return <section className="grid gap-4">
+      <button ref={albumBack} type="button" className="min-h-11 scroll-mt-24 justify-self-start underline" onClick={()=>viewAlbum(null)}>← Voltar aos pacotinhos de teste</button>
+      <h2 className="text-xl font-bold">Meu álbum de teste</h2>
+      <p className="text-sm">Estas descobertas ficam neste navegador. Elas não liberam trocas nem medalhas reais.</p>
+      <EnvelopeAlbums simulation albums={albums} initial={Math.max(0,albums.findIndex(a=>a.id===albumId))}/>
+    </section>;
+  }
   return <div className="client-envelope-collection">
+    {!activeEnvelope&&<button type="button" onClick={()=>viewAlbum(collection[0]?.pack??"lendas")}
+      className="mb-3 flex min-h-14 w-full items-center gap-3 rounded-xl bg-[#092e25] px-4 text-left font-bold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ouro">
+      <BookOpen aria-hidden className="text-[#f5ce63]"/>Meus álbuns de teste<ChevronRight aria-hidden className="ml-auto text-[#f5ce63]"/>
+    </button>}
     <nav className="client-envelope-sections" aria-label="Pacotinhos">
       <button aria-current={tab === "catalog" ? "page" : undefined} onClick={() => { setTab("catalog"); setActive(null); }}>Pacotinhos</button>
       <button aria-current={tab === "envelopes" ? "page" : undefined} onClick={() => { setTab("envelopes"); setActive(null); }}>Para abrir <span>{unopened.length}</span></button>
@@ -138,7 +171,11 @@ export function ClientEnvelopeCollection({ customerId, administrativeSimulation 
     {store.failed() && <p role="alert" className="client-envelope-demoNote">O navegador não conseguiu salvar a simulação. As descobertas poderão ser perdidas ao sair.</p>}
     {activeEnvelope ? <div className="client-envelope-opening">
       <button className="client-envelope-back" onClick={() => setActive(null)}>← Meus pacotinhos</button>
-      <EnvelopeStudio key={activeEnvelope.id} embedded reward={activeEnvelope.reward}
+      <EnvelopeStudio key={activeEnvelope.id} embedded editionId={editionId}
+        available={unopened.filter(e=>(e.pack??"lendas")===editionId).length}
+        reward={activeEnvelope.reward&&{...activeEnvelope.reward,discovery:statuses.get(activeEnvelope.id),
+          edition:editionId,progress:albumProgress({id:editionId,...packs[editionId]},history)}}
+        onViewAlbum={()=>{viewAlbum(activeEnvelope.pack??"lendas");setActive(null);}}
         cardBackImage={envelopeCardBack(activeEnvelope.pack ?? "lendas")} packName={packs[activeEnvelope.pack ?? "lendas"].name} packImage={packs[activeEnvelope.pack ?? "lendas"].image}
         onOpenNext={nextEnvelope ? () => startOpening(nextEnvelope.id) : undefined}
         nextPackName={nextEnvelope ? packs[nextEnvelope.pack ?? "lendas"].name : undefined}
@@ -157,27 +194,31 @@ export function ClientEnvelopeCollection({ customerId, administrativeSimulation 
         </button>)}
       </div>
       <p className="client-pack-hint">Toque em um pacote para ver os detalhes.</p>
-      <div className="client-pack-benefits"><span><Package size={17} />1 figurinha por pacote</span><span><Sparkles size={17} />4 raridades</span></div>
+      <div className="client-pack-benefits"><span><Package size={17} />1 figurinha por pacote</span><span><Layers3 size={17} />4 raridades</span></div>
     </section> : tab === "envelopes" ? <section>
       <div className="client-envelope-toolbar"><h2>Seus pacotinhos</h2><button className="client-envelope-textButton" onClick={() => setTab("catalog")}>Escolher mais</button></div>
       <EnvelopeStack items={unopened.map(e => ({ id: e.id, type: e.pack ?? "lendas", ...packs[e.pack ?? "lendas"], cardBackImage: envelopeCardBack(e.pack ?? "lendas") }))}
-        single={startOpening} onCollection={() => setTab("collection")} batch={async ids => {
+        single={startOpening} onViewAlbum={viewAlbum} onCollection={() => setTab("collection")} batch={async ids => {
           const wanted = new Set(ids);
-          const rewards: { player: string; rarity: string }[] = [];
+          const rewards = new Map<string,{player:string;rarity:string}>();
           const openedAt = new Date().toISOString();
           const next = store.read().map(e => {
             if (!wanted.has(e.id)) return e;
             const reward = e.reward ?? drawEnvelopeReward(e.pack ?? "lendas");
-            rewards.push(reward);
+            rewards.set(e.id,reward);
             return { ...e, reward, openedAt: e.openedAt ?? openedAt };
           });
-          if (rewards.length !== ids.length) throw new Error("A pilha mudou. Feche e selecione os pacotes novamente.");
+          if (rewards.size !== ids.length) throw new Error("A pilha mudou. Feche e selecione os pacotes novamente.");
+          const opened=simulationHistory(next);
+          const discoveries=openingStatuses(opened,ids);
+          const edition=next.find(e=>e.id===ids[0])?.pack??"lendas";
+          const progress=albumProgress({id:edition,...packs[edition]},opened);
           store.save(next);
-          return rewards;
+          return ids.map(id=>({...rewards.get(id)!,edition,progress,discovery:discoveries.get(id)}));
         }} empty={<div className="client-envelope-empty"><PackageOpen size={32} /><h3>Sua próxima descoberta começa aqui.</h3><button className="client-envelope-add" onClick={() => setTab("catalog")}>Escolher um pacotinho</button></div>}/>
     </section> : <section>
       <div className="client-envelope-toolbar"><h2>Minha coleção <span className="client-envelope-count">{collection.length}</span></h2>
-        <label className="envelope-collection-filter">Coleção<select aria-label="Filtrar por coleção" value={collectionFilter} onChange={e => setCollectionFilter(e.target.value as EnvelopeCollection)}>{envelopeCollectionOptions.filter(([id]) => id !== "live").map(([value,label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+        <label className="envelope-collection-filter">Coleção<select aria-label="Filtrar por coleção" value={collectionFilter} onChange={e => setCollectionFilter(e.target.value as EnvelopeCollection)}>{envelopeCollectionOptions.map(([value,label]) => <option key={value} value={value}>{label}</option>)}</select></label>
         <label className="client-envelope-search"><Search size={16} /><input aria-label="Buscar figurinha" placeholder="Jogador ou raridade" value={query} onChange={e => setQuery(e.target.value)} /></label>
       </div>
       {matching.length ? <div className="client-envelope-ownedGrid">{matching.map(e => {
@@ -186,9 +227,10 @@ export function ClientEnvelopeCollection({ customerId, administrativeSimulation 
           <EnvelopeCollectionCard player={reward.player} rarity={reward.rarity} catalogId={e.pack ?? "lendas"} />
           <div className="client-envelope-foundBody"><span className="client-envelope-rarity">{reward.rarity}</span><h3>{reward.player}</h3>
             <p>{packs[e.pack ?? "lendas"].name} · {date(e.openedAt!)}</p>
+            {statuses.has(e.id)&&<DiscoveryBadge status={statuses.get(e.id)!}/>}
           </div>
         </article>;
-      })}</div> : <div className="client-envelope-empty"><Sparkles size={32} /><h3>{query ? "Nenhuma figurinha encontrada." : "Toda descoberta tem um lugar aqui."}</h3><p>{query ? "Tente outro jogador ou raridade." : "Abra seu primeiro pacotinho para começar a coleção."}</p>{!query && <button className="client-envelope-add" onClick={() => setTab("catalog")}>Ver pacotinhos</button>}</div>}
+      })}</div> : <div className="client-envelope-empty"><PackageOpen size={32} /><h3>{query ? "Nenhuma figurinha encontrada." : "Sua coleção ainda está vazia."}</h3><p>{query ? "Tente outro jogador ou raridade." : "Abra seu primeiro pacotinho para começar a coleção."}</p>{!query && <button className="client-envelope-add" onClick={() => setTab("catalog")}>Ver pacotinhos</button>}</div>}
     </section>}
     <p className="client-envelope-demoNote client-envelope-testNote">Modo de teste · compras gratuitas e aberturas ilimitadas. Descobertas salvas neste navegador.</p>
     {envelopes.length > 0 && <button className="client-envelope-clear" onClick={() => {
