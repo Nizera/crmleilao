@@ -16,6 +16,10 @@ import type { EnvelopeOrder, EnvelopePanelState, EnvelopeUnit } from "@/lib/enve
 function refresh() { for (const path of ["/painel/envelopes", "/admin/pacotinhos", "/admin/relatorios", "/admin/envios"]) revalidatePath(path); }
 function errorResult(error: unknown) { rethrowIfRedirect(error); return { ok: false as const, error: error instanceof Error ? error.message : "Não foi possível concluir. Atualize e tente novamente." }; }
 
+function refreshAlbum(){
+  revalidatePath("/painel/envelopes/album");
+  revalidatePath("/painel/perfil");
+}
 export async function getEnvelopePanelAction(): Promise<ActionResult<EnvelopePanelState>> {
   try { const { customer } = await requireCustomer(); await requireEnvelopeAccess(customer.id); return { ok: true, data: await loadEnvelopePanel(customer.id) }; } catch (e) { return errorResult(e); }
 }
@@ -52,7 +56,7 @@ export async function openEnvelopeAction(id: string): Promise<ActionResult<Envel
     // Draw inputs are cryptographic, generated here; the client never selects the reward.
     const { error } = await createAdminClient().rpc("open_envelope_unit", { p_customer: customer.id, p_unit: id, p_roll: randomInt(1000000), p_player_roll: randomInt(1000000) });
     if (error) throw new Error(error.message);
-    refresh(); return { ok: true, data: await loadEnvelopeUnits(customer.id, [id]) };
+    refresh(); refreshAlbum(); return { ok: true, data: await loadEnvelopeUnits(customer.id, [id]) };
   } catch (e) { return errorResult(e); }
 }
 export async function openEnvelopeBatchAction(ids: string[]): Promise<ActionResult<EnvelopeUnit[]>> {
@@ -69,6 +73,7 @@ export async function openEnvelopeBatchAction(ids: string[]): Promise<ActionResu
     if (error) throw new Error("A abertura foi interrompida. Toque em Retomar abertura.");
     refresh();
     const opened = await loadEnvelopeUnits(customer.id, units);
+    refreshAlbum();
     const byId = new Map(opened.map(unit => [unit.id, unit]));
     return { ok: true, data: units.map(id => {
       const unit = byId.get(id);

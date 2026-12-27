@@ -44,7 +44,7 @@ test('dashboard ignora prêmio sem pedido em opened/distribution', async () => {
   }
 });
 
-test('coleção trata prêmio sem pedido sem bloqueio de pagamento', () => {
+test('prêmio sem pedido continua na logística e fica fora da coleção', async () => {
   const compile = path => ts.transpileModule(fs.readFileSync(path, 'utf8'),
     { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
   const ex = {};
@@ -55,7 +55,21 @@ test('coleção trata prêmio sem pedido sem bloqueio de pagamento', () => {
   assert.equal(ex.envelopeUnitOrigin(prize), 'Prêmio sorteio live');
   const unpaid = { ...prize, order: { status: 'pending' }, order_id: 'x' };
   assert.equal(ex.envelopeDelivery(unpaid), 'Pagamento em análise ou estornado');
-  const server = fs.readFileSync('src/lib/envelopes-server.ts', 'utf8');
-  assert.ok(!server.includes('envelope_orders!inner'),
-    'coleção não pode exigir pedido (inner join esconderia o prêmio)');
+  const server = {};
+  const collections = {};
+  vm.runInNewContext(compile('src/lib/envelope-collections.ts'),{exports:collections});
+  const q={
+    select(fields){
+      assert.ok(fields.includes('envelope_orders!inner'),'a coleção exige pedido');
+      return this;
+    },
+    eq(){return this},is(){return this},gt(){return this},not(){return this},order(){return this},
+    range(){return {data:[],count:0}}
+  };
+  vm.runInNewContext(compile('src/lib/envelopes-server.ts'),{exports:server,require:name=>
+    name==='@/lib/supabase/admin'?{createAdminClient:()=>({from:()=>q})}:name==='@/lib/envelope-collections'?collections:{}});
+  assert.equal(collections.isPurchasedPack(prize),false);
+  const page=await server.loadEnvelopeCollectionPage('customer',0);
+  assert.equal(page.total,0);
+  await assert.rejects(()=>server.loadEnvelopeCollectionPage('customer',0,'','live'),/Coleção inválida/);
 });

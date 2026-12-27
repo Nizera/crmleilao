@@ -34,18 +34,3 @@
 
 .envelope-inPanel .envelope-packArtwork > strong { font-family: Impact, "Arial Narrow", "Helvetica Neue", sans-serif; font-size: 28px; font-weight: 900; letter-spacing: .04em; color: #f7d77b; text-shadow: 0 2px 5px #000a; }
 .envelope-inPanel .envelope-packArtwork > strong { font-family: var(--font-inter), Arial, sans-serif; font-size: 24px; font-weight: 800; letter-spacing: -.025em; color: #fff3cc; text-shadow: none; }
-
-/* Abertura em sequência (2026-12-26): sem salto do pacote, carta na frente,
-   pulo limpo e altura de controles estável entre as fases. */
-.envelope-studio[data-phase=opening] .envelope-pack { animation: envelope-levitate 4.2s ease-in-out infinite; animation-play-state: paused; }
-.envelope-studio[data-phase=opening] .envelope-packBody { animation: envelope-dropPack 1.15s .5s cubic-bezier(.4,0,.3,1) forwards; }
-.envelope-studio[data-phase=opening] .envelope-revealCard { z-index: 4; }
-.envelope-studio[data-phase=opening] .envelope-sparkleOne,
-.envelope-studio[data-phase=opening] .envelope-sparkleTwo,
-.envelope-studio[data-phase=opening] .envelope-sparkleThree { animation: envelope-sparkle 1s 1.5s ease-in-out forwards; }
-.envelope-studio[data-skip=true] .envelope-revealCard { animation: none; }
-.envelope-studio[data-skip=true] .envelope-cardSpinner { transition: none; }
-.envelope-inPanel .envelope-controls { min-height: 279px; align-content: start; }
-.envelope-studio .envelope-resultButtons,
-.envelope-studio .envelope-inspectControls { animation: envelope-controlsIn .35s ease-out both; }
-@keyframes envelope-controlsIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }

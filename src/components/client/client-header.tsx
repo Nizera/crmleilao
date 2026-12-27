@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { CollectorAvatar, useCollector } from "./collector-profile";
 import { usePathname, useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
 import { useState } from "react";
@@ -78,10 +79,12 @@ export function ClientHeader({
   caracoins,
 }: Props) {
   const router = useRouter();
+  const { appearance, enabled } = useCollector();
   const isStore = usePathname() === "/painel/loja";
   const { setTheme } = useTheme();
   const [markingAll, setMarkingAll] = useState(false);
 
+  const socialCount=notifications.filter(n=>!n.read_at&&n.kind==="social").length;
   const openNotification = async (notification: CustomerNotification) => {
     if (!notification.read_at) {
       const result = await markNotificationReadAction(notification.id);
@@ -194,19 +197,22 @@ export function ClientHeader({
                 aria-label="Menu da conta"
                 className="rounded-full"
               >
-                <span className="flex size-8 items-center justify-center rounded-full bg-primary text-xs font-bold text-primary-foreground">
+                {enabled ? <CollectorAvatar look={appearance} name={name || "Cliente"} size={36} /> : <span className="flex size-8 items-center justify-center rounded-full bg-primary text-xs font-bold text-primary-foreground">
                   {initialsOf(name)}
-                </span>
+                </span>}
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-56">
               <DropdownMenuLabel>
-                <div className="truncate">{name ?? "Cliente"}</div>
+                <div className="truncate">{appearance.nickname || name || "Cliente"}</div>
                 <div className="truncate text-xs font-normal text-muted-foreground">
                   {phone}
                 </div>
               </DropdownMenuLabel>
               <DropdownMenuSeparator />
+              {enabled && <DropdownMenuItem asChild>
+                <Link href="/painel/perfil"><UserRound />Meu perfil {socialCount>0&&<span className="rounded-full bg-amber-300 px-2 text-black">{socialCount}</span>}</Link>
+              </DropdownMenuItem>}
               <DropdownMenuItem asChild>
                 <Link href="/painel/cadastro">
                   <UserRound />

@@ -5,7 +5,9 @@ import { cancelPixOrder, createPixOrder, getOrder, qrFrom, targetChargeStatus, t
 import { nextShippingDate, shippingDateForReceivedDate } from "@/lib/lots";
 import { spToday } from "@/lib/dates";
 import { envelopeReservationDeadline, envelopeReservationExpired, type EnvelopeOrder, type EnvelopePanelState, type EnvelopeUnit } from "@/lib/envelopes";
-import { isEnvelopeCollection, type EnvelopeCollection } from "@/lib/envelope-collections";
+import { isPurchasedPack, isEnvelopeCollection, type EnvelopeCollection } from "@/lib/envelope-collections";
+import {albumOpenings} from "./envelope-album-server";
+import {albumProgress,openingStatuses} from "./envelope-album";
 
 export async function getEnvelopeOrder(id: string, customerId?: string): Promise<EnvelopeOrder> {
   let query = createAdminClient().from("envelope_orders").select("*").eq("id", id);
@@ -147,11 +149,11 @@ export async function loadEnvelopePanel(customerId: string): Promise<EnvelopePan
       .eq("source_kind","envelope").is("shipment_id",null).is("cancelled_at",null),
   ]);
   if (shipping.error) throw shipping.error;
-  return { enabled: access.sales_enabled, pilot: access.pilot_only, catalog: catalog.data.filter(pack => !pack.pilot_only || pilot),
+  return { enabled: access.sales_enabled, pilot: access.pilot_only, catalog: catalog.data.filter(pack => String(pack.id)!=="ano-novo" && (!pack.pilot_only || pilot)),
     orders:orders.items, ordersTotal:orders.total, units:[...ready,...collection.items],
     collectionTotal:collection.total, hasShipping:ready.some(unit => !unit.order?.admin_grant_batch) || (shipping.count ?? 0) > 0, freight: freight.data, freights, checkoutFreight: freights[freightDays.indexOf(checkoutDay)] };
 }
-const unitSelect = "*,order:envelope_orders(id,code,catalog_id,snapshot,amount_cents,quantity,status,admin_grant_batch,grant_logistics:logistics_pending!envelope_orders_grant_logistics_id_fkey(moved_at,shipment_id,shipping_date,cancelled_at,shipment:shipments(status,tracking_code))),logistics:logistics_pending(moved_at,shipment_id,shipping_date,cancelled_at,shipment:shipments(status,tracking_code))";
+const unitSelect = "*,order:envelope_orders(id,code,catalog_id,snapshot,amount_cents,quantity,status,admin_grant_batch,customer_id,kind,paid_at,refunded_cents,grant_logistics_id,grant_logistics:logistics_pending!envelope_orders_grant_logistics_id_fkey(moved_at,shipment_id,shipping_date,cancelled_at,shipment:shipments(status,tracking_code))),logistics:logistics_pending(moved_at,shipment_id,shipping_date,cancelled_at,shipment:shipments(status,tracking_code))";
 // Pacote prêmio: a separação é o PEN replacement vinculado à concessão.
 function normalizeUnits(units: EnvelopeUnit[]): EnvelopeUnit[] {
   return units.map(unit => ({ ...unit,
@@ -160,7 +162,29 @@ function normalizeUnits(units: EnvelopeUnit[]): EnvelopeUnit[] {
 export async function loadEnvelopeUnits(customerId: string, ids: string[]): Promise<EnvelopeUnit[]> {
   const {data,error} = await createAdminClient().from("envelope_units").select(unitSelect).eq("customer_id",customerId).in("id",ids);
   if (error) throw error;
-  return normalizeUnits(data as unknown as EnvelopeUnit[]);
+  const units=normalizeUnits(data as unknown as EnvelopeUnit[]);
+  const editions=[...new Set(units.filter(isPurchasedPack).flatMap(u=>u.order?.catalog_id?[u.order.catalog_id]:[]))];
+  if(!editions.length)return units;
+  try {
+    const history=await albumOpenings(customerId,editions);
+    const statuses=openingStatuses(history,ids);
+    const catalog=await createAdminClient().from("envelope_catalog").select("id,name,image,players,chances").in("id",editions);
+    const progress=new Map((catalog.data??[]).map(e=>[e.id,albumProgress(e,history)]));
+    for(const edition of catalog.data??[]){
+      const current=progress.get(edition.id);
+      if(current?.total&&current.owned===current.total&&history.some(h=>h.edition===edition.id&&statuses.get(h.id)==="new")){
+        try{
+          const {notifyCustomer}=await import("./notifications-server");
+          await notifyCustomer({customerId,kind:"social",title:"Medalha conquistada!",body:edition.name,
+            href:"/painel/envelopes/album?edicao="+encodeURIComponent(edition.id),dedupeKey:"album:"+edition.id});
+        }catch{console.error("Aviso de medalha indisponível");}
+      }
+    }
+    return units.map(unit=>isPurchasedPack(unit)?{...unit,discovery:statuses.get(unit.id),progress:progress.get(unit.order?.catalog_id??"")}:unit);
+  } catch {
+    // The opening already committed. A history outage must not hide the reward.
+    return units;
+  }
 }
 export async function loadEnvelopeOrdersPage(customerId: string, offset: number) {
   const {data,error,count} = await createAdminClient().from("envelope_orders").select("*",{count:"exact"})
@@ -175,12 +199,12 @@ export async function loadEnvelopeCollectionPage(customerId: string, offset: num
     if (error) throw error;
     if (!allowed) throw new Error("Coleção disponível somente para as contas autorizadas.");
   }
-  const columns = collection !== "all" && collection !== "live"
-    ? unitSelect.replace("order:envelope_orders(", "order:envelope_orders!inner(") : unitSelect;
+  const columns=unitSelect.replace("order:envelope_orders(", "order:envelope_orders!inner(");
   let query = createAdminClient().from("envelope_units").select(columns,{count:"exact"})
-    .eq("customer_id",customerId).not("opened_at","is",null);
-  if (collection === "live") query = query.is("order_id", null);
-  else if (collection !== "all") query = query.eq("order.catalog_id", collection);
+    .eq("customer_id",customerId).eq("order.customer_id",customerId).eq("order.kind","pack").eq("order.status","paid")
+      .not("order.paid_at","is",null).gt("order.amount_cents",0).eq("order.refunded_cents",0)
+      .is("order.admin_grant_batch",null).is("order.grant_logistics_id",null).not("opened_at","is",null);
+  if (collection !== "all") query = query.eq("order.catalog_id", collection);
   const term = search.replace(/[%_,().]/g, " ").trim();
   if (term) query = query.or(`player.ilike.%${term}%,rarity.ilike.%${term}%`);
   const {data,error,count} = await query.order("opened_at",{ascending:false}).order("id").range(offset,offset+23);

@@ -333,3 +333,25 @@ html:has(.client-pack-checkout[open]),body:has(.client-pack-checkout[open]) { ov
 .client-pack-fan[data-pack-count="4"] .client-pack-art { transform:none; }
 .client-pack-fan[data-pack-count="4"] .client-pack-choice > .client-pack-offer { margin-top:10px; }
 @media(min-width:800px) { .client-pack-fan[data-pack-count="4"] { grid-template-columns:repeat(4,minmax(0,1fr)); } }
+
+.virada-preview {
+  display:flex; align-items:center; justify-content:center; gap:clamp(16px,4vw,42px);
+  margin:20px auto 0; padding:16px clamp(12px,4vw,32px); border:1px solid #bd903d;
+  border-radius:18px; color:white; text-align:left; overflow:hidden;
+  background:radial-gradient(ellipse at 22% 110%,#375288,transparent 53%),
+    linear-gradient(115deg,#111a3e,#080e24 74%,#19244e);
+  box-shadow:inset 0 0 0 4px #101936,inset 0 0 0 5px #dcb96955;
+}
+.virada-preview-art { position:relative; flex:0 0 clamp(86px,24vw,120px); }
+.virada-preview-art img { display:block; width:100%; height:auto; border-radius:4px; box-shadow:0 6px 14px #0008; }
+.virada-preview-art strong {
+  position:absolute; top:50%; left:50%; width:117%; padding:6px 0;
+  transform:translate(-50%,-50%) rotate(-16deg); text-align:center;
+  font-size:clamp(12px,3vw,16px); font-weight:950; line-height:1.2; letter-spacing:.06em;
+  color:#10162b; background:linear-gradient(105deg,#e4ad38,#ffe799 45%,#ffcb39);
+  border:1px solid #ffe9ab; border-radius:4px; box-shadow:0 3px 8px #0009;
+}
+.virada-preview-copy span { display:block; color:#ffda79; font-size:clamp(9px,2.35vw,12px); font-weight:800; letter-spacing:.08em; }
+.virada-preview-copy h3 { margin:6px 0; font-size:clamp(20px,5vw,31px); font-weight:900; line-height:1.05; text-wrap:balance; }
+.virada-preview-copy p { font-size:clamp(12px,3vw,16px); color:#ffe2a1; font-weight:600; }
+.virada-preview-copy small { display:block; color:#d6ddf3; margin-top:8px; font-size:12px; }
