@@ -2,6 +2,7 @@
 
 import { useMemo, useState, useTransition } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { toast } from "sonner";
 
@@ -75,6 +76,7 @@ function PackagingForm({ row, pending, startTransition }: { row: CatalogStockRow
 }
 
 function CatalogItemActions({ row, pending, startTransition }: { row: CatalogStockRow; pending: boolean; startTransition: (fn: () => Promise<void>) => void }) {
+  const router = useRouter();
   const [editing, setEditing] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const num = (v: number | null) => v === null ? "" : String(v).replace(".", ",");
@@ -96,6 +98,7 @@ function CatalogItemActions({ row, pending, startTransition }: { row: CatalogSto
           const r = await deleteCatalogItem(fd);
           if (!r.ok) { toast.error(r.error); return; }
           setConfirming(false);
+          router.refresh();
           toast.success(r.data.archived
             ? `${r.data.codigo} arquivado (${r.data.reason}). Ele some das buscas, sem apagar lotes nem histórico.`
             : `${r.data.codigo} excluído.`);
@@ -572,6 +575,7 @@ export function StockView({ stock, movements, movedLots, catalog, catalogQuery =
           </div>
         </TabsContent>
 
+        {!isVariedades && (
         <TabsContent value={catalogTab} className="flex flex-col gap-4 pt-4">
           <p className="text-sm text-muted-foreground">
             {isGold
@@ -657,6 +661,7 @@ export function StockView({ stock, movements, movedLots, catalog, catalogQuery =
             </div>
           )}
         </TabsContent>
+        )}
       </Tabs>
     </div>
   );
