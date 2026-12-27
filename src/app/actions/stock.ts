@@ -7,6 +7,7 @@ import { catalogDeleteDecision, parsePositiveNumber, parsePrecoCents } from "@/l
 import { requireAdmin } from "@/lib/dal";
 import { rethrowIfRedirect, type ActionResult } from "@/lib/result";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 
 const failure = (error: string): ActionResult<never> => ({ ok: false, error });
 
@@ -222,7 +223,11 @@ export async function deleteCatalogItem(formData: FormData): Promise<ActionResul
     if (profile.role === "viewer") return failure("Seu perfil é somente leitura.");
     const id = z.string().uuid("Item inválido").safeParse(formData.get("catalogo_id"));
     if (!id.success) return failure("Item inválido.");
-    const supabase = await createClient();
+    // Cliente administrativo após requireAdmin: catalogo_figurinhas não tem
+    // política RLS de DELETE, então com a sessão do usuário a exclusão
+    // apagava zero linhas sem erro e a tela dizia "excluído" com o item
+    // ainda na grade (bug relatado em 26/12/2026).
+    const supabase = createAdminClient();
     const { data: item } = await supabase.from("catalogo_figurinhas")
       .select("id,codigo,nome").eq("id", id.data).maybeSingle();
     if (!item) return failure("Item não encontrado.");
@@ -236,14 +241,18 @@ export async function deleteCatalogItem(formData: FormData): Promise<ActionResul
       linkedLots: linkedLots ?? 0,
     });
     if (decision.action === "archive") {
-      const { error } = await supabase.from("catalogo_figurinhas")
-        .update({ ativo: false, updated_at: new Date().toISOString() }).eq("id", id.data);
+      const { data: archived, error } = await supabase.from("catalogo_figurinhas")
+        .update({ ativo: false, updated_at: new Date().toISOString() }).eq("id", id.data)
+        .select("id").maybeSingle();
       if (error) return failure(`Falha ao arquivar o item: ${error.message}`);
+      if (!archived) return failure("Não foi possível arquivar o item. Atualize a página e tente novamente.");
       revalidatePath("/admin/estoque");
       return { ok: true, data: { codigo: item.codigo as string, archived: true, reason: decision.reason } };
     }
-    const { error } = await supabase.from("catalogo_figurinhas").delete().eq("id", id.data);
+    const { data: deleted, error } = await supabase.from("catalogo_figurinhas")
+      .delete().eq("id", id.data).select("id").maybeSingle();
     if (error) return failure(`Falha ao excluir o item: ${error.message}`);
+    if (!deleted) return failure("Não foi possível excluir o item. Atualize a página e tente novamente.");
     revalidatePath("/admin/estoque");
     return { ok: true, data: { codigo: item.codigo as string, archived: false } };
   } catch (error) {
