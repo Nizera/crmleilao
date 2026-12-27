@@ -27,3 +27,11 @@ test("sorteio da simulação sorteia raridade e jogador a cada abertura", () => 
   assert.equal((demo.match(/random\(\)/g) ?? []).length, 2);
   assert.match(demo, /chances: \[45, 35, 14, 6\]/);
 });
+
+test("o segundo toque em Abrir não pode pular a animação durante o primeiro segundo", () => {
+  assert.match(studio, /disabled=\{!canSkip\} onClick=\{\(\)=>finish\(true\)\}/);
+  assert.match(studio, /if \(phase !== "opening" \|\| step !== "unseal" \|\| onBatchOpen\) return;/);
+  assert.match(studio, /setTimeout\(\(\) => setCanSkip\(true\), 1000\)/);
+  assert.match(studio, /clearTimeout\(unlockSkip\)/);
+  assert.match(studio, /setCanSkip\(false\)/);
+});

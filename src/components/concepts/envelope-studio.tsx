@@ -136,6 +136,14 @@ export function EnvelopeStudio({ batchSize, editionId, available, onCommit, embe
     } catch { /* O áudio é opcional. */ }
   }
   const [skipped,setSkipped]=useState(false);
+  const [canSkip, setCanSkip] = useState(false);
+  useEffect(() => {
+    // O botão de pular ocupa o mesmo espaço de Abrir. Ignore toques seguidos
+    // inclusive quando a confirmação do servidor demora para chegar.
+    if (phase !== "opening" || step !== "unseal" || onBatchOpen) return;
+    const unlockSkip = setTimeout(() => setCanSkip(true), 1000);
+    return () => clearTimeout(unlockSkip);
+  }, [phase, step, onBatchOpen]);
   function turnCard(){
     if(!opening.current||notified.current||turning.current)return;
     if(timer.current)clearTimeout(timer.current);
@@ -155,6 +163,7 @@ export function EnvelopeStudio({ batchSize, editionId, available, onCommit, embe
   }
   async function openEnvelope() {
     if (opening.current) return;
+    setCanSkip(false);
     opening.current = true;
     if (onBatchOpen) {
       setPhase("opening");
@@ -271,7 +280,7 @@ export function EnvelopeStudio({ batchSize, editionId, available, onCommit, embe
               duplicate={reward.discovery==="duplicate"} onViewAlbum={onViewAlbum}/>}
           </>}
           {imageError && <p role="alert">{imageError}</p>}
-          {phase === "opening" && !onBatchOpen && step==="unseal" && <button type="button" className={styles.secondary} onClick={()=>finish(true)}>Pular animação <ChevronRight size={18} /></button>}
+          {phase === "opening" && !onBatchOpen && step==="unseal" && <button type="button" className={styles.secondary} disabled={!canSkip} onClick={()=>finish(true)}>Pular animação <ChevronRight size={18} /></button>}
           {phase === "revealed" && <div className={styles.resultButtons}>{onOpenNext && <button type="button" className={styles.primary} onClick={onOpenNext}>
             Próximo pacote{nextPackName ? ` · ${nextPackName}` : ""} <ArrowRight size={17} /></button>}<button type="button" className={onOpenNext?styles.secondary:styles.primary} onClick={() => onCollection ? onCollection() : collection.current?.showModal()}>{onCollection ? "Ver minha coleção" : "Ver coleção de exemplo"} <Layers3 size={17} /></button>{!embedded&&<button type="button" className={styles.replay} onClick={() => onExit ? onExit() : reset()}><RotateCcw size={16} /> {onExit ? "Voltar aos meus envelopes" : "Abrir novamente"}</button>}</div>}
           {!embedded && phase === "revealed" && <div className="envelope-inspectControls"><p>Arraste a carta para explorar os reflexos e o ângulo.</p><button type="button" className={styles.secondary} onClick={() => { setBack(value => !value); setTilt({ x: 0, y: 0 }); }}>Ver {back ? "frente" : "verso"} <RotateCcw size={16} /></button></div>}
