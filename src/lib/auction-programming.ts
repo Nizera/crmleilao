@@ -8,13 +8,17 @@ export const POLL_DEFAULT_OPTION_COUNT = 5;
 export function pollOptionCents(startCents:number,incrementCents:number,count:number){
  return Array.from({length:Math.min(12,Math.max(2,count))},(_,i)=>startCents+i*incrementCents);
 }
+// Foto do lote: upload da programação, foto do agente ou foto legada do
+// catálogo de Variedades (uuid/arquivo no bucket lot-images).
+export const PROGRAM_IMAGE_PATH_RE = /^((programming|agent)\/[\w-]+\/[\w.-]+|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[\w.-]+)$/;
 export const programLotSchema = z.object({
   id: z.uuid(), title: z.string().trim().min(1,"Informe o título.").max(160,"O título deve ter até 160 caracteres."), description: z.string().max(1200,"A descrição deve ter até 1.200 caracteres.").default(""),
-  imagePath: z.string().regex(/^programming\/[\w-]+\/[\w.-]+$/).nullable().default(null),
-  imagePaths: z.array(z.string().regex(/^programming\/[\w-]+\/[\w.-]+$/)).max(10,"Use até 10 fotos por lote.").default([]),
+  imagePath: z.string().regex(PROGRAM_IMAGE_PATH_RE).nullable().default(null),
+  imagePaths: z.array(z.string().regex(PROGRAM_IMAGE_PATH_RE)).max(10,"Use até 10 fotos por lote.").default([]),
   startCents: cents, incrementCents: cents, buyNowCents: cents.nullable().default(null),
   optionCents: z.array(cents).min(2,"A enquete precisa de 2 a 12 opções.").max(12,"A enquete precisa de 2 a 12 opções.").nullable().optional().default(null),
   engineLotId: z.string().regex(/^[\w-]{1,64}$/).optional(),
+  catalogoIds: z.array(z.uuid()).max(20).default([]),
 }).strict().superRefine((l,ctx) => {
   if (l.buyNowCents !== null && (l.buyNowCents <= l.startCents || (l.buyNowCents-l.startCents)%l.incrementCents !== 0)) {
     ctx.addIssue({code:"custom",message:"O imediato precisa ser maior que o inicial e seguir o incremento.",path:["buyNowCents"]});
@@ -24,7 +28,7 @@ export const programSchema = z.object({
   id:z.uuid(), revision:z.number().int().nonnegative(), title:z.string().trim().min(1,"Informe o nome do leilão.").max(160,"O nome deve ter até 160 caracteres."),
   startsAt:z.iso.datetime({offset:true}), modality:z.enum(["text","poll"],"Escolha a modalidade: texto ou enquete.").default("text"),
   endsAt:z.iso.datetime({offset:true}).nullable().optional().default(null),
-  lots:z.array(programLotSchema).max(100), publish:z.boolean(),
+  lots:z.array(programLotSchema).max(200), publish:z.boolean(),
 }).strict().superRefine((p,ctx) => {
   const starts=Date.parse(p.startsAt);
   if(p.modality==="poll"){
@@ -70,7 +74,7 @@ export type ProgramLot = {
  id:string;position:number;title:string;description:string;image_path:string|null;image_paths?:string[]|null;final_image_path?:string|null;display_image_path?:string|null;
  start_cents:number;increment_cents:number;buy_now_cents:number|null;option_cents:number[]|null;execution_status:string;
  opened_at:string|null;cutoff:string|null;closed_at:string|null;close_reason:string|null;leader_cents:number|null;
- crm_lot_id:string|null;sync_status:string;updated_at:string;poll_issues?:number;leader_label?:string|null;
+ crm_lot_id:string|null;sync_status:string;catalogo_ids?:string[]|null;updated_at:string;poll_issues?:number;leader_label?:string|null;
 };
 export type ProgramPauseState = "running"|"pausing"|"paused"|"resuming";
 export type AuctionProgram = {

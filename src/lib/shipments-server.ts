@@ -170,6 +170,8 @@ export type EligibleShipmentLot = {
   arremate_value: number;
   shipping_date: string | null;
   auction_date: string;
+  /** Peso/medidas/caixa dos itens do catálogo que compõem o lote (se cadastrados). */
+  packaging?: import("@/lib/shipments").CatalogPackaging[];
 };
 
 /** Lotes `paid` do cliente que ainda não estão em nenhum envio ativo. */
@@ -206,7 +208,31 @@ export async function listEligibleShipmentLots(
     for (const link of links ?? []) busy.add(link.lot_id);
   }
 
-  return (lots as EligibleShipmentLot[]).filter((lot) => !busy.has(lot.id)&&(!day||!lot.shipping_date||lot.shipping_date<=day));
+  const eligible = (lots as EligibleShipmentLot[]).filter((lot) => !busy.has(lot.id)&&(!day||!lot.shipping_date||lot.shipping_date<=day));
+  // Embalagem pré-cadastrada: lote programado -> catalogo_ids -> peso/caixa.
+  try {
+    const { data: programLots } = await admin.from("auction_program_lots")
+      .select("crm_lot_id,catalogo_ids").in("crm_lot_id", eligible.map(l => l.id));
+    const idsByLot = new Map<string, string[]>();
+    const allIds = new Set<string>();
+    for (const row of programLots ?? []) {
+      const ids = (row.catalogo_ids as string[] | null) ?? [];
+      if (row.crm_lot_id && ids.length) { idsByLot.set(row.crm_lot_id, ids); ids.forEach(id => allIds.add(id)); }
+    }
+    if (allIds.size) {
+      const { data: items } = await admin.from("catalogo_figurinhas")
+        .select("id,peso_kg,altura_cm,largura_cm,comprimento_cm,caixa_indicada").in("id", [...allIds]);
+      const byId = new Map((items ?? []).map(i => [i.id as string, i]));
+      for (const lot of eligible) {
+        const packaging = (idsByLot.get(lot.id) ?? []).map(id => byId.get(id)).filter(Boolean)
+          .map(i => ({ peso_kg: i!.peso_kg as number | null, altura_cm: i!.altura_cm as number | null,
+            largura_cm: i!.largura_cm as number | null, comprimento_cm: i!.comprimento_cm as number | null,
+            caixa_indicada: i!.caixa_indicada as string | null }));
+        if (packaging.length) lot.packaging = packaging;
+      }
+    }
+  } catch { /* sem embalagem cadastrada, a tela mantém o padrão manual */ }
+  return eligible;
 }
 
 /* -------------------------------------------------------------------------- */

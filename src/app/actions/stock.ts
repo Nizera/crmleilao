@@ -94,3 +94,49 @@ export async function adjustCatalogStock(formData: FormData): Promise<ActionResu
     return failure(error instanceof Error ? error.message : "Erro inesperado.");
   }
 }
+
+const packagingSchema = z.object({
+  catalogo_id: z.string().uuid("Item inválido"),
+  peso_kg: z.string().trim().max(10),
+  altura_cm: z.string().trim().max(10),
+  largura_cm: z.string().trim().max(10),
+  comprimento_cm: z.string().trim().max(10),
+  caixa_indicada: z.string().trim().max(80),
+});
+function packagingNumber(raw: string, label: string, max: number): number | null {
+  if (!raw) return null;
+  const value = Number(raw.replace(",", "."));
+  if (!Number.isFinite(value) || value <= 0 || value > max) {
+    throw new Error(`${label} inválido (use número maior que zero, ex.: 0,45).`);
+  }
+  return Math.round(value * 1000) / 1000;
+}
+/** Peso/medidas/caixa do item do catálogo: pré-preenche a etiqueta do lote arrematado. */
+export async function updateCatalogPackaging(formData: FormData): Promise<ActionResult<{ codigo: string }>> {
+  try {
+    const { profile } = await requireAdmin();
+    if (profile.role === "viewer") return failure("Seu perfil é somente leitura.");
+    const parsed = packagingSchema.safeParse({
+      catalogo_id: formData.get("catalogo_id"), peso_kg: formData.get("peso_kg") ?? "",
+      altura_cm: formData.get("altura_cm") ?? "", largura_cm: formData.get("largura_cm") ?? "",
+      comprimento_cm: formData.get("comprimento_cm") ?? "", caixa_indicada: formData.get("caixa_indicada") ?? "",
+    });
+    if (!parsed.success) return failure(parsed.error.issues[0]?.message ?? "Dados inválidos.");
+    const supabase = await createClient();
+    const { data, error } = await supabase.from("catalogo_figurinhas").update({
+      peso_kg: packagingNumber(parsed.data.peso_kg, "Peso", 100),
+      altura_cm: packagingNumber(parsed.data.altura_cm, "Altura", 300),
+      largura_cm: packagingNumber(parsed.data.largura_cm, "Largura", 300),
+      comprimento_cm: packagingNumber(parsed.data.comprimento_cm, "Comprimento", 300),
+      caixa_indicada: parsed.data.caixa_indicada || null,
+      updated_at: new Date().toISOString(),
+    }).eq("id", parsed.data.catalogo_id).select("codigo").maybeSingle();
+    if (error) return failure(`Falha ao salvar embalagem: ${error.message}`);
+    if (!data) return failure("Item não encontrado.");
+    revalidatePath("/admin/estoque");
+    return { ok: true, data: { codigo: data.codigo as string } };
+  } catch (error) {
+    rethrowIfRedirect(error);
+    return failure(error instanceof Error ? error.message : "Erro inesperado.");
+  }
+}

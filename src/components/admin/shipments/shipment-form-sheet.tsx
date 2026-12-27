@@ -28,7 +28,7 @@ import { formatPhoneBR } from "@/lib/customers";
 import { formatBRL } from "@/lib/lots";
 import type { SfQuoteOption } from "@/lib/superfrete";
 import type { Shipment } from "@/lib/shipments";
-import { defaultShipmentVolume } from "@/lib/shipments";
+import { defaultShipmentVolume, suggestedShipmentVolume } from "@/lib/shipments";
 
 type Props = {
   open: boolean;
@@ -108,6 +108,7 @@ function ShipmentForm({
   const [contextDay, setContextDay] = useState(initialBatchDate);
   const [volume, setVolume] = useState<Volume>(defaultShipmentVolume());
   const [volumeTouched, setVolumeTouched] = useState(false);
+  const [caixaIndicada, setCaixaIndicada] = useState<string | null>(null);
   /** Editável; "0" (padrão) = sem seguro; a soma dos lotes é só a sugestão. */
   const [insurance, setInsurance] = useState("0");
   const [declared,setDeclared]=useState("0");
@@ -188,7 +189,10 @@ function ShipmentForm({
       else next.add(id);
 
       if (!volumeTouched) {
-        setVolume(defaultShipmentVolume(next.size));
+        const packaging = (context?.lots ?? []).filter(l => next.has(l.id)).flatMap(l => l.packaging ?? []);
+        const suggested = suggestedShipmentVolume(packaging);
+        setVolume(suggested);
+        setCaixaIndicada(suggested.caixa);
       }
       return next;
     });
@@ -547,6 +551,7 @@ function ShipmentForm({
                 <p className="text-xs text-muted-foreground">
                   A mesma caixa vai para o cálculo e para a etiqueta — a
                   SuperFrete exige consistência.
+                  {caixaIndicada ? <> Caixa indicada pelo item: <strong>{caixaIndicada}</strong> (peso somado e maior caixa dos itens selecionados; confira e ajuste se precisar).</> : null}
                 </p>
               </div>
 

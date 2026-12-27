@@ -11,6 +11,9 @@ import {
 } from "@/lib/lot-sticker-image";
 import { prizmTitle, searchPrizm, type PrizmItem } from "@/lib/prizm-catalog";
 import { goldCrumpleTitle, searchGoldCrumple, type GoldCrumpleItem } from "@/lib/gold-crumple-catalog";
+import { searchVariedadesAction } from "@/app/actions/auction-programming";
+
+export type CatalogPick = { id?: string; codigo: string; title: string; startCents: number | null; imagePath: string | null };
 
 type Pick = ({ source: "legends" } & StickerSelection)
   | { source: "prizm"; item: PrizmItem }
@@ -135,12 +138,16 @@ async function drawArenaDourada(canvas: HTMLCanvasElement, selection: Pick[]) {
   });
 }
 
-export function LotStickerPicker({ onUse, onClose }: {
+export function LotStickerPicker({ onUse, onUseCatalogItem, onClose }: {
   onUse: (image: Blob, suggestedTitle: string) => void;
+  onUseCatalogItem?: (item: CatalogPick) => void;
   onClose: () => void;
 }) {
   const [selection, setSelection] = useState<Pick[]>([]);
-  const [tab, setTab] = useState<"legends" | "prizm" | "gold">("legends");
+  const [tab, setTab] = useState<"legends" | "prizm" | "gold" | "variedades">("legends");
+  const [variedades, setVariedades] = useState<Array<CatalogPick & { imageUrl: string | null }>>([]);
+  const [variedadesLoading, setVariedadesLoading] = useState(false);
+  const [variedadesQuery, setVariedadesQuery] = useState("");
   const [catalogQuery, setCatalogQuery] = useState("");
   const [prizmTipo, setPrizmTipo] = useState<"todas" | "base" | "extra">("todas");
   const [catalogPage, setCatalogPage] = useState(1);
@@ -183,6 +190,21 @@ export function LotStickerPicker({ onUse, onClose }: {
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { void render(); }, [render]);
 
+  useEffect(() => {
+    if (tab !== "variedades") return;
+    let alive = true;
+    const timer = setTimeout(() => {
+      setVariedadesLoading(true);
+      void searchVariedadesAction(variedadesQuery).then(result => {
+        if (!alive) return;
+        setVariedadesLoading(false);
+        if (result.ok) { setVariedades(result.data); setError(""); }
+        else setError(result.error);
+      });
+    }, 250);
+    return () => { alive = false; clearTimeout(timer); };
+  }, [tab, variedadesQuery]);
+
   async function use() {
     if (!selection.length || !canvasRef.current) return;
     await render();
@@ -203,8 +225,35 @@ export function LotStickerPicker({ onUse, onClose }: {
           <Button size="sm" variant={tab === "legends" ? "default" : "outline"} onClick={() => setTab("legends")}>Legends</Button>
           <Button size="sm" variant={tab === "prizm" ? "default" : "outline"} onClick={() => { setTab("prizm"); setCatalogPage(1); }}>Prizm</Button>
           <Button size="sm" variant={tab === "gold" ? "default" : "outline"} onClick={() => { setTab("gold"); setCatalogPage(1); }}>Gold Crumple</Button>
+          <Button size="sm" variant={tab === "variedades" ? "default" : "outline"} onClick={() => setTab("variedades")}>Variedades</Button>
         </div>
-        {tab !== "legends" ? <>
+        {tab === "variedades" ? <>
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="relative min-w-48 flex-1">
+            <Search className="pointer-events-none absolute left-2.5 top-2.5 size-4 text-muted-foreground" />
+            <Input aria-label="Buscar Variedades por código ou nome" placeholder="Buscar item… ex.: álbum, pacotinhos, kit"
+              value={variedadesQuery} onChange={e => setVariedadesQuery(e.target.value)} className="pl-9" />
+          </label>
+        </div>
+        <p className="text-xs text-muted-foreground">
+          Itens diversos do estoque (álbuns, pacotes, kits). Toque para preencher o lote com foto, título e inicial de referência do catálogo.
+        </p>
+        <div className="grid max-h-96 grid-cols-3 gap-2 overflow-y-auto pr-1 sm:grid-cols-5">
+          {variedades.map(item => (
+            <button key={item.codigo} type="button" disabled={!item.imagePath}
+              aria-label={`${item.title}${item.imagePath ? "" : ", sem foto utilizável"}`}
+              onClick={() => onUseCatalogItem?.(item)}
+              className="relative grid gap-1 rounded-lg border p-1.5 text-left transition disabled:opacity-60 hover:border-amber-500/60">
+              {item.imageUrl
+                ? <Image unoptimized width={120} height={160} loading="lazy" src={item.imageUrl} alt="" className="aspect-square w-full rounded object-cover" />
+                : <span className="flex aspect-square w-full items-center justify-center rounded bg-muted text-[11px] text-muted-foreground">sem foto</span>}
+              <span className="truncate text-[11px] font-medium leading-tight">{item.title}</span>
+              <span className="text-[11px] leading-tight text-muted-foreground">{item.codigo} · {item.startCents ? `R$ ${(item.startCents / 100).toFixed(2).replace(".", ",")}` : "inicial a definir"}</span>
+            </button>
+          ))}
+          {!variedades.length && <p className="col-span-full py-8 text-center text-sm text-muted-foreground">{variedadesLoading ? "Buscando…" : "Nenhum item encontrado."}</p>}
+        </div>
+        </> : tab !== "legends" ? <>
         <div className="flex flex-wrap items-center gap-2">
           <label className="relative min-w-48 flex-1">
             <Search className="pointer-events-none absolute left-2.5 top-2.5 size-4 text-muted-foreground" />
