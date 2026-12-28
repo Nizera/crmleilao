@@ -24,6 +24,13 @@ export async function GET(request: Request) {
     const envelopes = envelopeBudget > 1500 ? await reconcileEnvelopePayments(envelopeBudget).catch(() => ({checked:0,failed:1})) : {checked:0,failed:0};
     const remaining = 53000 - (Date.now() - started);
     const raffles = remaining > 1500 ? await reconcileRafflePayments(Math.min(18000, remaining)) : { checked: 0, failed: 0 };
+    // Frete: destrava reservada vencida/sem fonte, cancela devido orfao
+    // e aplica credito duplicado; excecoes ficam visiveis na tela/cron.
+    const freightSweep = await createAdminClient().rpc('freight_reserved_sweep')
+      .then(r=>r.error?{fixed:0,failed:1}:{fixed:Number(r.data??0),failed:0},()=>({fixed:0,failed:1}));
+    const freightExceptions = await createAdminClient().rpc('freight_exceptions',{p_day:null})
+      .then(r=>r.error?-1:(r.data?.length??0),()=>-1);
+    if (freightExceptions > 0) console.warn(`[frete] ${freightExceptions} excecao(oes) aguardando conferencia em /admin/envios`);
     const freightBudget = Math.min(12000, 53000 - (Date.now() - started));
     const shipments = freightBudget > 1500 ? await reconcileShipmentCosts(freightBudget).catch(() => ({ checked: 0, failed: 1 })) : { checked: 0, failed: 0 };
     revalidatePath('/painel', 'layout');
@@ -33,7 +40,7 @@ export async function GET(request: Request) {
     revalidatePath('/admin/envios');
     revalidatePath('/admin/pacotinhos');
     revalidatePath('/painel/envelopes');
-    return Response.json({ ...result, raffles, shipments, envelopes });
+    return Response.json({ ...result, raffles, shipments, envelopes, freightSweep, freightExceptions });
   } catch {
     return Response.json({error:'reconciliation_unavailable'}, {status:503});
   }

@@ -387,7 +387,7 @@ export async function payShipmentAction(id: string): Promise<ActionResult<Shipme
       return failure("Seu perfil é somente leitura.");
     }
 
-    const shipment = await payShipment(id);
+    const shipment = await payShipment(id, profile.id);
     revalidateShipmentPaths();
     return { ok: true, data: shipment };
   } catch (error) {

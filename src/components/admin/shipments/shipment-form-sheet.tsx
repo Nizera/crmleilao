@@ -29,6 +29,7 @@ import { formatBRL } from "@/lib/lots";
 import type { SfQuoteOption } from "@/lib/superfrete";
 import type { Shipment } from "@/lib/shipments";
 import { defaultShipmentVolume, suggestedShipmentVolume } from "@/lib/shipments";
+import { parseShipmentValue } from "@/lib/shipment-values";
 
 type Props = {
   open: boolean;
@@ -215,12 +216,12 @@ function ShipmentForm({
   );
 
   const insuranceValue = (() => {
-    const parsed = Number(insurance.replace(",", "."));
+    const parsed = parseShipmentValue(insurance);
     return Number.isFinite(parsed) && parsed >= 0
       ? Math.round(parsed * 100) / 100
       : 0;
   })();
-  const parsedDeclared=Number(declared.trim().replace(",","."));
+  const parsedDeclared=parseShipmentValue(declared);
   const declaredInvalid=!Number.isFinite(parsedDeclared)||parsedDeclared<0||parsedDeclared>100000;
   const declaredTotal=parsedDeclared>0?Math.round(parsedDeclared*100)/100:Math.round(total*100)/100;
   const insuranceMismatch =

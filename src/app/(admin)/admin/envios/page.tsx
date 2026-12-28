@@ -1,4 +1,5 @@
 import {findShipmentItems} from "@/lib/shipment-item-search-server";
+import {createAdminClient} from "@/lib/supabase/admin";
 import {unifiedShipmentRows} from "@/lib/shipment-list";
 import { ShipmentsView } from "@/components/admin/shipments/shipments-view";
 import { listShipments, requireAdmin, type ShipmentPage } from "@/lib/dal";
@@ -93,7 +94,25 @@ export default async function EnviosPage({
     : [false, false];
 
   const itemMatches = migrationReady && itemQuery ? await findShipmentItems(unifiedShipmentRows(queue,data.rows),itemQuery,date) : null;
+  const freightExceptions = migrationReady
+    ? await createAdminClient().rpc('freight_exceptions',{p_day:date})
+        .then(r=>r.error?[]:(r.data??[]) as {kind:string;detail:string}[],()=>[])
+    : [];
   return (
+    <>
+    {freightExceptions.length>0 && (
+      <div className="mx-auto w-full max-w-7xl px-4 pt-4">
+        <div className="rounded-lg border border-amber-400/50 bg-amber-50 p-3 text-sm text-amber-950 dark:bg-amber-950/30 dark:text-amber-100">
+          <p className="font-semibold">Exceções de frete para conferir nesta data ({freightExceptions.length})</p>
+          <ul className="mt-1 list-disc pl-5">
+            {freightExceptions.slice(0,10).map((item,index)=>(
+              <li key={index}>{item.detail}</li>
+            ))}
+          </ul>
+          {freightExceptions.length>10 && <p className="mt-1">E mais {freightExceptions.length-10} exceção(ões) nesta data.</p>}
+        </div>
+      </div>
+    )}
     <ShipmentsView
       itemQuery={itemQuery}
       itemMatches={itemMatches}
@@ -112,5 +131,6 @@ export default async function EnviosPage({
       sandbox={sfSandbox()}
       webhookActive={webhookActive}
     />
+    </>
   );
 }

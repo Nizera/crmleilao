@@ -1,5 +1,6 @@
 "use server";
 import { getStoreShippingPreview } from "@/lib/store-shipping-preview-server";
+import { parseShipmentValue } from "@/lib/shipment-values";
 import {after} from 'next/server';
 import {attachStoreMarketing,flushMetaConversions} from '@/lib/meta-conversions-server';
 
@@ -128,9 +129,10 @@ export async function handleStoreOrderAction(form: FormData): Promise<ActionResu
     const db = await createClient();
     if(!await allow('store-catalog-write',profile.id))return {ok:false,error:'Aguarde um pouco antes de movimentar novamente.'};
     const note=String(form.get("note")??"").trim().slice(0,500);
-    const declared=String(form.get('declared_value')??'').replace(',','.');
-    if(status==='boxed' && declared && (!Number.isFinite(Number(declared))||Number(declared)<=0))return {ok:false,error:'Informe um valor declarado válido.'};
-    const {error}=status==='boxed'?await db.rpc('box_store_order',{p_order_id:id,p_note:note,p_declared_value:declared?Number(declared):null}):await db.rpc('handle_store_order',{p_order_id:id,p_status:status,p_note:note});
+    const declaredRaw=String(form.get('declared_value')??'').trim();
+    const declared=declaredRaw?parseShipmentValue(declaredRaw):null;
+    if(status==='boxed' && declaredRaw && (!Number.isFinite(declared)||declared===null||declared<=0))return {ok:false,error:'Informe um valor declarado válido.'};
+    const {error}=status==='boxed'?await db.rpc('box_store_order',{p_order_id:id,p_note:note,p_declared_value:declared}):await db.rpc('handle_store_order',{p_order_id:id,p_status:status,p_note:note});
     if (error) return { ok: false, error: /^(Informe o valor declarado|Confira o valor declarado|Pedido indisponível)/.test(error.message)?error.message:"Não foi possível movimentar. Confira se o pedido está pago e ainda não foi concluído." };
     invalidateStore();
     revalidatePath('/admin/relatorios');
