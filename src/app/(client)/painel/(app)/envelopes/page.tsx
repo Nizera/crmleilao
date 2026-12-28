@@ -6,7 +6,7 @@ import { BookOpen, ChevronRight, Medal } from "lucide-react";
 import { ClientEnvelopeCollection } from "@/components/client/envelope-collection";
 import { EnvelopePanel } from "@/components/client/envelope-panel";
 import { requireCustomer } from "@/lib/dal";
-import { loadEnvelopePanel } from "@/lib/envelopes-server";
+import { loadActiveEnvelopeCatalogIds, loadEnvelopePanel } from "@/lib/envelopes-server";
 
 export const metadata = { title: "Pacotinhos", robots: { index: false, follow: false } };
 export const instant = false;
@@ -52,7 +52,7 @@ export default async function ClientEnvelopesPage({ searchParams }: {
     {adminSimulation && <nav aria-label="Ambiente dos pacotinhos" className="mb-4 flex gap-4 text-sm"><Link href="/painel/envelopes?modo=teste">Simulação dos ADMs</Link><Link href="/painel/envelopes?modo=real">Compras reais</Link></nav>}
     {demo && <p role="status" className="mb-4 rounded-xl border border-ouro/30 bg-ouro/10 p-3 text-center text-sm">Simulação administrativa. Não gera cobranças, figurinhas físicas, envios, relatórios ou alterações no dashboard. Os resultados ficam apenas neste navegador.</p>}
     {demo
-      ? <ClientEnvelopeCollection key={customer.id} customerId={customer.id} administrativeSimulation={adminSimulation} />
+      ? <ClientEnvelopeCollection key={customer.id} customerId={customer.id} administrativeSimulation={adminSimulation} availablePacks={await loadActiveEnvelopeCatalogIds()} />
       : <EnvelopePanel edition={edicao} key={customer.id} customerId={customer.id} initial={await loadEnvelopePanel(customer.id)} />}
   </div>;
 }

@@ -107,6 +107,11 @@ export async function syncEnvelopeOrder(order: EnvelopeOrder, signal?: AbortSign
   }).eq("id", order.id).eq("mp_order_id", payment.id);
   if (error) throw error;
 }
+export async function loadActiveEnvelopeCatalogIds(): Promise<string[]> {
+  const { data, error } = await createAdminClient().from("envelope_catalog").select("id").eq("active", true);
+  if (error) throw new Error("Não foi possível carregar os pacotinhos.");
+  return (data ?? []).map(row => row.id as string);
+}
 export async function loadEnvelopePanel(customerId: string): Promise<EnvelopePanelState> {
   const access = await requireEnvelopeAccess(customerId);
   const db = createAdminClient();

@@ -71,7 +71,7 @@ function PackArtwork({ pack }: { pack: Pack }) {
   </div>;
 }
 
-export function ClientEnvelopeCollection({ customerId, administrativeSimulation = false }: { customerId: string; administrativeSimulation?: boolean }) {
+export function ClientEnvelopeCollection({ customerId, administrativeSimulation = false, availablePacks }: { customerId: string; administrativeSimulation?: boolean; availablePacks?: string[] }) {
   const [store] = useState(() => createDemoStore(
     (administrativeSimulation ? "ocdl:envelope-admin-simulation:100:v1:" : "ocdl:envelope-demo:v1:") + customerId,
     administrativeSimulation ? envelopeSimulationSeed(100) : []));
@@ -186,7 +186,7 @@ export function ClientEnvelopeCollection({ customerId, administrativeSimulation 
       <h2>Uma nova Legend espera por você.</h2>
       <p>Escolha o pacotinho e descubra quem pode vir.</p>
       <div className="client-pack-fan" data-pack-count={Object.keys(packs).length}>
-        {(["natal", "estrelas", "lendas", "desafiante"] as Pack[]).map(id => <button key={id} type="button" className="client-pack-choice"
+        {(["natal", "estrelas", "lendas", "desafiante"] as Pack[]).filter(id => !availablePacks || availablePacks.includes(id)).map(id => <button key={id} type="button" className="client-pack-choice"
           onClick={() => choose(id)} aria-label={"Ver pacotinho " + packs[id].name + ", R$ " + packs[id].price}>
           <PackArtwork pack={id} />
           <span className="client-pack-offer">{id === "natal" ? <span className="client-pack-discount">Edição de Natal</span> : <><del className="client-pack-original">{packOffer(id).original}</del><span className="client-pack-discount">-{packOffer(id).discount}</span></>}</span>
