@@ -186,6 +186,21 @@ export function ClientShipmentsCard({
               </div>
             )}
 
+            {!!shipment.boxPhotos?.length && (
+              <div className="mt-3 grid min-w-0 gap-2 rounded-lg border p-3">
+                <p className="text-xs font-semibold">Foto da sua caixa</p>
+                <p className="text-xs text-muted-foreground">Conteúdo fotografado na separação, antes de fechar o pacote.</p>
+                <div className="grid grid-cols-2 gap-2">
+                  {shipment.boxPhotos.map((photo, index) => (
+                    <a key={photo.id} href={photo.url} target="_blank" rel="noopener noreferrer" aria-label={`Abrir foto ${index + 1} da sua caixa`}>
+                      {/* URL assinada temporária do bucket privado: sem otimizador. */}
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={photo.url} alt={`Conteúdo da sua caixa, foto ${index + 1}`} className="aspect-[4/3] w-full rounded-md border object-cover" loading="lazy" />
+                    </a>
+                  ))}
+                </div>
+              </div>
+            )}
             <Stepper status={shipment.status} local={shipment.delivery_method === "motoboy"} />
             {shipment.delivery_note && <p className="mt-3 text-sm text-muted-foreground [overflow-wrap:anywhere]">{shipment.delivery_note}</p>}
 

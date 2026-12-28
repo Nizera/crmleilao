@@ -99,6 +99,8 @@ export type Shipment = {
   updated_at: string;
   customer?: { id: string; name: string | null; phone_e164: string } | null;
   lots?: ShipmentLotRef[];
+  /** Foto do conteúdo da caixa, só após frete emitido e período encerrado. */
+  boxPhotos?: { id: string; url: string; createdAt: string }[];
 };
 
 /**
