@@ -62,6 +62,8 @@ test("10 Lendas e 15 Estrelas formam duas pilhas e um único gesto abre só a se
   await studio.props.onBatchOpen(false);
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(calls, 1);
+  const tools = render().find(n=>n.props.className==="room-tools");
+  assert.ok(tools.props.children.every(button=>button.props.disabled), "segundo toque não deve ativar controles do lote");
   render().find(n=>n.props.children==="Ver resumo").props.onClick();
   assert.ok(render().some(n => n.type === "b" && n.props.children[1] === 10));
 });

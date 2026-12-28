@@ -22,6 +22,25 @@ test("a carta sai pelo verso e termina pelo evento do giro de 3,2 segundos",()=>
   assert.ok(css.includes("envelope-cardSpinner"));
 });
 
+test("individual e lote alternam as faces de perfil, no relógio do giro", () => {
+  const rules = room.replace(/\s+/g, "");
+  assert.ok(rules.includes("50%{transform:rotateY(90deg)}"));
+  for (const [side, start, end] of [["Back", 1, 0], ["Front", 0, 1]]) {
+    const name = "room-face-" + side.toLowerCase();
+    assert.ok(rules.includes(`@keyframes${name}{from{opacity:${start}}50%,to{opacity:${end}}}`));
+    for (const selector of [
+      `[data-reveal=turn].envelope-cardSpinner>.envelope-card${side}`,
+      `.room-batch.room-stack-card>.room-stack-${side.toLowerCase()}`,
+    ]) {
+      assert.ok(rules.includes(selector), selector);
+      const rule = rules.split(selector).at(-1).split("}")[0];
+      assert.ok(rule.includes(`animation:${name}steps(1,end)both`));
+      assert.ok(rule.includes("animation-duration:inherit!important"));
+      assert.ok(rule.includes("animation-delay:inherit!important"));
+    }
+  }
+});
+
 test("sorteio da simulação sorteia raridade e jogador a cada abertura", () => {
   // duas chamadas independentes de random por abertura, sem cache de reward
   assert.equal((demo.match(/random\(\)/g) ?? []).length, 2);

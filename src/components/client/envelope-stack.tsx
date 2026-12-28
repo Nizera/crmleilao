@@ -39,6 +39,13 @@ export function EnvelopeStack({ items, single, batch, empty, onCollection, onVie
   const [quantity,setQuantity]=useState<number|null>(null);
   const count=quantity??selection.length;
   const stage=useRef<HTMLDivElement>(null);
+  // A quick second tap on Open can land on the new controls in the same spot.
+  const [toolsReady, setToolsReady] = useState(false);
+  useEffect(() => {
+    if (!results.length) return;
+    const unlock = setTimeout(() => setToolsReady(true), 850);
+    return () => clearTimeout(unlock);
+  }, [results]);
   // Keep the current angle and elapsed time when changing playback speed.
   useEffect(()=>{
     const animations=stage.current?.getAnimations?.({subtree:true})??[];
@@ -58,6 +65,7 @@ export function EnvelopeStack({ items, single, batch, empty, onCollection, onVie
     show(shown+1);
   }
   function choose(group: Item[]) {
+    setToolsReady(false);
     setQuantity(null);flip(false);pause(false);accelerate(false);filterBy("all");select(group); setResults([]); show(0); setError("");
   }
   const [fullMotion,setFullMotion]=useState(false);
@@ -181,10 +189,10 @@ export function EnvelopeStack({ items, single, batch, empty, onCollection, onVie
         </div>}
       </div>
       {!summary?<div className="room-tools">
-        <button aria-pressed={paused} onClick={()=>pause(!paused)}>{paused?"Continuar":"Pausar"}</button>
-        <button aria-pressed={fast} onClick={()=>accelerate(!fast)}>{fast?"1×":"2×"}</button>
-        <button onClick={()=>show(results.length+1)}>Ver resumo</button>
-        <button aria-pressed={sound} onClick={()=>{if(!sound&&!audio.current){try{audio.current=new AudioContext();}catch{/* Sem áudio. */}}setSound(!sound);}}>{sound?"Desligar som":"Ligar som"}</button>
+        <button disabled={!toolsReady} aria-pressed={paused} onClick={()=>pause(!paused)}>{paused?"Continuar":"Pausar"}</button>
+        <button disabled={!toolsReady} aria-pressed={fast} onClick={()=>accelerate(!fast)}>{fast?"1×":"2×"}</button>
+        <button disabled={!toolsReady} onClick={()=>show(results.length+1)}>Ver resumo</button>
+        <button disabled={!toolsReady} aria-pressed={sound} onClick={()=>{if(!sound&&!audio.current){try{audio.current=new AudioContext();}catch{/* Sem áudio. */}}setSound(!sound);}}>{sound?"Desligar som":"Ligar som"}</button>
       </div>:<>
         {paidResult?<PackProgress result={paidResult} name={pack.name} fresh={fresh} duplicate={false}
           onViewAlbum={onViewAlbum?()=>onViewAlbum(pack.type):undefined}/>:<p>Brindes não contam para a coleção nem para a medalha.</p>}

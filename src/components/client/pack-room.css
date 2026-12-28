@@ -238,6 +238,22 @@ dialog.pack-room [data-phase=opening] .envelope-pack:disabled{opacity:1}
   position:absolute;inset:0;width:100%;height:100%;object-fit:contain;
   backface-visibility:hidden;-webkit-backface-visibility:hidden
 }
+/* WebKit can keep painting the mirrored back over the photo. Switch layers
+   edge-on, inheriting the turn's timing even under reduced motion. */
+dialog.pack-room [data-reveal=turn] .envelope-cardSpinner > .envelope-cardBack,
+.room-batch .room-stack-card > .room-stack-back {
+  animation:room-face-back steps(1,end) both;
+  animation-duration:inherit!important;
+  animation-delay:inherit!important;
+}
+dialog.pack-room [data-reveal=turn] .envelope-cardSpinner > .envelope-cardFront,
+.room-batch .room-stack-card > .room-stack-front {
+  animation:room-face-front steps(1,end) both;
+  animation-duration:inherit!important;
+  animation-delay:inherit!important;
+}
+@keyframes room-face-back { from{opacity:1} 50%,to{opacity:0} }
+@keyframes room-face-front { from{opacity:0} 50%,to{opacity:1} }
 .room-stack-front{transform:rotateY(180deg)}
 .room-stack-front img{height:100%;width:100%;object-fit:contain}
 .room-stack-front:after{
@@ -264,6 +280,7 @@ dialog.pack-room [data-phase=opening] .envelope-pack:disabled{opacity:1}
 .sequence-progress b{color:#ffdc79}
 .sequence-progress progress{grid-column:1/-1;width:100%;height:7px;accent-color:#ffce60}
 .room-batch[data-sequence=true] .room-tools{gap:8px}
+.room-batch .room-tools button:disabled{opacity:.55;cursor:default}
 .room-batch[data-sequence=true] .room-tools button{font-size:12px;padding:0 9px}
 .room-batch[data-sequence=true] .room-tools button:nth-child(3){background:#f7d272;color:#211b0d;font-weight:700}
 .room-batch[data-motion=gentle] .sequence-slide{perspective:none;animation:none}
