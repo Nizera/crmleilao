@@ -1,7 +1,7 @@
 import { collectShipmentQueueRows, mapWithConcurrency } from "@/lib/shipment-queue-pages";
 import "server-only";
 import { superfreteOrderPrice } from "@/lib/shipment-price";
-import { shipmentValues } from "@/lib/shipment-values";
+import { parseShipmentValue, shipmentValues } from "@/lib/shipment-values";
 import {listStoreShippingOrders,storeDeclaredTotal} from "@/lib/store-shipping";
 import { listLogisticsShippingItems } from "@/lib/logistics-shipping";
 import { logisticsDeclaredTotal, shipmentContentSnapshot } from "@/lib/shipment-content";
@@ -926,7 +926,7 @@ async function emitShipmentInternal(input: {
     picked.reduce((sum, lot) => sum + Number(lot.arremate_value), 0),
   );
   const {declaredValue,insuranceValue}=shipmentValues(lotSubtotal+storeSubtotal+logisticsSubtotal,input.declaredValue,input.insuranceValue);
-  const manualDeclaration=Number(String(input.declaredValue??0).replace(",","."))>0;
+  const manualDeclaration=parseShipmentValue(input.declaredValue)>0;
 
   // Declaração de conteúdo: um item "Documento" pelo subtotal dos lotes.
   const automaticProducts: SfProduct[] = lotSubtotal>0 ? [
@@ -1006,12 +1006,14 @@ async function emitShipmentInternal(input: {
   // 3) Pagamento com o saldo da carteira — pode falhar (sem saldo).
   let warning: string | undefined;
   try {
-    await assertBoundStorePayments(shipmentId);
+    await assertBoundStorePayments(shipmentId,input.createdBy);
     await checkoutOrders([cart.id]);
     const info = await getOrderInfo(cart.id);
     const shipment = await getShipmentById(shipmentId);
     if (shipment) await applyOrderInfo(shipment, info);
   } catch (error) {
+    // Sem debito, o consumo do claim nao fica preso na etiqueta pending.
+    await admin.rpc('release_freight_consumption',{p_shipment:shipmentId,p_actor:input.createdBy}).then(()=>null,()=>null);
     warning =
       `Etiqueta criada, mas o pagamento falhou: ${
         error instanceof Error ? error.message : "erro desconhecido"
@@ -1034,16 +1036,20 @@ export async function storeShippingBlock(customerId:string, day:string) {
   return error ? error.message : null;
 }
 
-async function assertBoundStorePayments(shipmentId:string) {
+async function assertBoundStorePayments(shipmentId:string,actorId?:string|null) {
   const {error:raffleError}=await createAdminClient().rpc('assert_shipment_raffle_payments',{p_shipment:shipmentId});
   if(raffleError)throw new Error(raffleError.message || 'Não foi possível conferir os pagamentos dos prêmios.');
   const {error:freightError}=await createAdminClient().rpc('assert_shipment_freight',{p_shipment:shipmentId});
   if(freightError)throw new Error(freightError.message);
+  // Claim ANTES do debito SuperFrete: consumo duplicado ou frete
+  // pendente explode aqui, nao depois de debitar a carteira.
+  const {error:claimError}=await createAdminClient().rpc('claim_shipment_freight',{p_shipment:shipmentId,p_actor:actorId??null});
+  if(claimError)throw new Error(claimError.message);
   const {data,error}=await createAdminClient().from('store_orders').select('id').eq('shipment_id',shipmentId).neq('payment_status','paid').limit(1);
   if(error || data?.length)throw new Error('Confira o pagamento dos produtos da loja vinculados antes de pagar a etiqueta.');
 }
 
-export async function payShipment(id: string): Promise<Shipment> {
+export async function payShipment(id: string, actorId?: string | null): Promise<Shipment> {
   const shipment = await getShipmentById(id);
   if (!shipment) throw new Error("Envio não encontrado.");
   if (shipment.delivery_method === "motoboy" || !shipment.sf_order_id) throw new Error("Esta é uma entrega própria. Use as ações de motoboy, sem etiqueta SuperFrete.");
@@ -1052,7 +1058,7 @@ export async function payShipment(id: string): Promise<Shipment> {
   }
 
   await assertShipmentPayments(shipment.customer_id,shipment.batch_date);
-  await assertBoundStorePayments(shipment.id);
+  await assertBoundStorePayments(shipment.id,actorId);
 
   // Claim atômico: só quem leva o UPDATE dispara o checkout. Sem isso dois
   // cliques (ou dois admins) chamam checkoutOrders ao mesmo tempo e debitem a
@@ -1066,8 +1072,9 @@ export async function payShipment(id: string): Promise<Shipment> {
     .eq("status", "pending")
     .select("id");
 
-  if (claimError) throw new Error(`Falha ao pagar etiqueta: ${claimError.message}`);
-  if (!claimed || claimed.length === 0) {
+  if (claimError || !claimed || claimed.length === 0) {
+    await admin.rpc('release_freight_consumption',{p_shipment:shipment.id,p_actor:actorId??null}).then(()=>null,()=>null);
+    if (claimError) throw new Error(`Falha ao pagar etiqueta: ${claimError.message}`);
     throw new Error("O pagamento desta etiqueta já está em andamento.");
   }
 

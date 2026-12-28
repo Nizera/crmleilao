@@ -15,7 +15,7 @@ export type ScopeCharge = {
 export type ScopeShipment = { lot_id: string; shipment_id: string; shipment: { id: string; status: string } | null };
 export type ScopeFreightUsage = { charge_id: string; shipment_id: string; shipment: { status: string } | null };
 export type ScopeFreightItem = { charge_id: string; first_lot_id: string | null; freight_period: string; freight_amount: number | string };
-export type ScopeFreightObligation = { customer_id: string; shipping_date: string; status: string };
+export type ScopeFreightObligation = { customer_id: string; shipping_date: string; status: string; consumed_at?: string | null };
 export type PeriodFreightStats = { total: number; byDay: Record<FreightDayKey, number>; paidCount: number; carriedCount: number; pendingCount: number; reservedCount: number };
 
 /** Valores de Pix podem reunir vários leilões: o dashboard soma somente sua parcela em lotes. */
@@ -69,10 +69,20 @@ export function computePeriodFreight(
   // do período. Pago (qualquer modalidade) e liberado pela empresa resolvem;
   // sem obrigação não é frete pendente. Reserved é Pix gerado aguardando.
   const obligationByCustomerDate = new Map<string, string>();
+  const obligationRank = (o: ScopeFreightObligation) =>
+    o.status === "due" ? 4 : o.status === "reserved" ? 3
+    : (o.status === "paid" || o.status === "company") && !o.consumed_at ? 2
+    : o.status === "cancelled" ? 0 : 1;
+  const obligationRankByKey = new Map<string, number>();
   for (const o of obligations) {
     const key = `${o.customer_id}:${o.shipping_date}`;
-    // Cancelada antiga não pode sobrescrever a obrigação ativa do mesmo envio.
-    if (o.status !== "cancelled" || !obligationByCustomerDate.has(key)) obligationByCustomerDate.set(key, o.status);
+    // A obrigação viva manda: devido novo da mesma data (caixa anterior
+    // já postada) não some atrás da paga consumida, e cancelada antiga
+    // não sobrescreve a ativa.
+    if (obligationRank(o) >= (obligationRankByKey.get(key) ?? -1)) {
+      obligationRankByKey.set(key, obligationRank(o));
+      obligationByCustomerDate.set(key, o.status);
+    }
   }
   const dueCustomers = new Set<string>();
   const reservedCustomers = new Set<string>();

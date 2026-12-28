@@ -287,6 +287,7 @@ export async function createCharge(input: {
   if(reserveError){await rollback();throw new Error('Não foi possível incluir o frete do envio. Selecione todos os lotes pendentes e confira se já existe um Pix em aberto.');}
   freightAmount=Number(reserved??0);
   amount=round2(picked.reduce((sum,lot)=>sum+Number(lot.arremate_value),0)+freightAmount);
+  if(amount<=0){await rollback();throw new Error('Outra cobrança para este envio foi criada agora e o frete já está reservado nela. Recarregue a tela e confira as cobranças em aberto.');}
 
   // 2) Lotes elegíveis podem apontar para uma cobrança que expirou por tempo
   //    (sem webhook). Libera esses vínculos obsoletos antes de reclamar.

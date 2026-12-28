@@ -130,7 +130,7 @@ async function computeDashboardStats(asOf: string, from?: string, to?: string): 
     fetchScopeRows<ScopeShipment>(db, "shipment_lots", "lot_id", lotIds, "lot_id, shipment_id, shipment:shipments(id, status)", ["shipment_id", "lot_id"]),
     fetchScopeRows<ScopeFreightUsage>(db, "shipment_freight_usage", "customer_id", customerIds, "charge_id, shipment_id, shipment:shipments(status)", ["charge_id"]),
     fetchScopeRows<ScopeFreightItem>(db, "charge_freight_items", "customer_id", customerIds, "charge_id, first_lot_id, freight_period, freight_amount", ["charge_id", "freight_period"]),
-    fetchScopeRows<ScopeFreightObligation>(db, "shipment_freight_obligations", "customer_id", customerIds, "customer_id, shipping_date, status", ["customer_id", "shipping_date"]),
+    fetchScopeRows<ScopeFreightObligation>(db, "shipment_freight_obligations", "customer_id", customerIds, "customer_id, shipping_date, status, consumed_at", ["customer_id", "shipping_date"]),
     scheduledPromise,
   ]);
   for (const result of [chargesRes, linksRes, usageRes, freightRes, obligationsRes]) if (result.error) console.error("[dashboard] falha na consulta do período:", result.error.message);
