@@ -5,6 +5,7 @@ import {
   getCustomerFreightState,
 } from "@/lib/dal";
 import { ClientShipmentsCard } from "@/components/client/shipments-card";
+import { attachCustomerBoxPhotos } from "@/lib/box-photos-server";
 import Link from "next/link";
 import { formatBRL } from "@/lib/lots";
 
@@ -12,11 +13,13 @@ export const instant=false;
 
 export default async function ClientShipmentsPage() {
   const { customer } = await requireCustomer();
-  const [shipments, total, freight] = await Promise.all([
+  const [rawShipments, total, freight] = await Promise.all([
     listCustomerShipments(customer.id),
     countCustomerShipments(customer.id),
     getCustomerFreightState(customer.id),
   ]);
+
+  const shipments = await attachCustomerBoxPhotos(rawShipments, customer.id);
 
   return <div className="grid min-w-0 gap-4">
     {freight.status!=='none' && <section className="min-w-0 rounded-xl border bg-card p-4 text-sm [overflow-wrap:anywhere]">

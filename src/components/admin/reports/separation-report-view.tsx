@@ -11,6 +11,7 @@ import { ImageLightbox } from "@/components/client/image-lightbox";
 import { changeReportItemsShippingAction, getSeparationReportAction, moveReportItemsToBoxesAction, unmoveReportItemsAction } from "@/app/actions/reports";
 import { handleStoreOrderAction } from "@/app/actions/store";
 import { PrintButton } from "@/components/admin/reports/print-button";
+import { BoxPhotoButton } from "@/components/admin/reports/box-photo-button";
 import { Button } from "@/components/ui/button";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -526,6 +527,7 @@ export function SeparationReportView({ initialDate, initialReport, readOnly = fa
                   )}
                 </div>
 
+                {(() => { const boxDate = report.shippingDate !== ALL ? report.shippingDate : [...customer.lots.map(lot => lot.shippingDate), ...(customer.logisticsPending ?? []).map(issue => issue.shippingDate), ...(customer.storeOrders ?? []).map(order => order.shippingDate)].filter((d): d is string => Boolean(d)).sort()[0]; return boxDate ? <BoxPhotoButton customerId={customer.customerId} customerName={customer.name ?? "Sem nome"} shippingDate={boxDate} /> : null; })()}
                 {customer.hasPendingPayment && <p className="mb-3 rounded-md border border-amber-500/40 bg-amber-50 p-3 text-xs font-medium text-amber-950 dark:bg-amber-950/20 dark:text-amber-200 print:bg-transparent print:text-black">Cliente com pagamentos pendentes para este envio. Os lotes pagos continuam visíveis para separação; os pendentes não estão nesta lista. Confira antes de enviar.</p>}
                 {customer.storeOrders.map(order => <div key={order.id} className="mb-3 rounded-md border border-ouro/40 p-3 break-inside-avoid">
                   <p className="flex items-center gap-2 text-sm font-semibold">{!readOnly && !order.dispatched && order.fulfillment_status !== "fulfilled" && <input type="checkbox" aria-label={`Selecionar pedido da loja ${order.code} para alterar envio`} checked={selectedIds.includes(`store:${order.id}`)} disabled={isPending} onChange={event => setSelectedIds(current => event.target.checked ? [...new Set([...current, `store:${order.id}`])] : current.filter(id => id !== `store:${order.id}`))} className="size-4 shrink-0 print:hidden" />}Loja · {order.code} {"· " + movementLabel(order.boxed_at, order.dispatched)}{order.shipmentCode ? ` · Envio ${order.shipmentCode}` : ""}</p>
