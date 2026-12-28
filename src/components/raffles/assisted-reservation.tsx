@@ -1,6 +1,7 @@
 "use client";
 
-import { useRef, useState, useTransition } from "react";
+import { useMemo, useRef, useState, useTransition } from "react";
+import { RaffleNumberGrid } from "./raffle-number-grid";
 import { useRouter } from "next/navigation";
 import { Copy, Search, Ticket, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -33,16 +34,30 @@ function AssistedForm({campaign:c,available,whatsapp}:Props){
   const [query,setQuery]=useState(""), [rows,setRows]=useState<Customer[]|null>(null);
   const [customer,setCustomer]=useState<Customer|null>(null), [newBuyer,setNewBuyer]=useState(false);
   const [name,setName]=useState(""), [phone,setPhone]=useState(""), [email,setEmail]=useState("");
-  const [auto,setAuto]=useState(c.selection_mode==="automatic"), [qty,setQty]=useState(c.min_quantity);
+  const [mode,setMode]=useState<"grid"|"manual"|"auto">(
+    c.selection_mode==="automatic" ? "auto" : available?.length ? "grid" : "manual"
+  );
+  const [qty,setQty]=useState(c.min_quantity);
+  const auto=mode==="auto";
+  const grid=mode==="grid" && !!available?.length;
+  const free=useMemo(()=>available && new Set(available),[available]);
+  const rowsFree=useMemo(()=>available?.map(number=>({number,state:"available" as const}))??[],[available]);
   const [manual,setManual]=useState(""), [notify,setNotify]=useState(false);
   const [result,setResult]=useState<{path:string;message:string}|null>(null);
   const [error,setError]=useState(""), [busy,start]=useTransition();
   const key=useRef("");
   const numbers=manual.trim()?manual.trim().split(/[\s,;]+/).map(x=>/^\d+$/.test(x)?Number(x):-1):[];
   const count=auto?qty:numbers.length;
+  const malformed=new Set(numbers).size!==numbers.length || numbers.some(n=>n<0 || n>=c.total_numbers);
+  const unavailable=!malformed && numbers.some(n=>free && !free.has(n));
+  const issue=malformed ? "Corrija números inválidos ou repetidos." : unavailable ? "Há cotas indisponíveis. Revise os números digitados." : "";
   const price=rafflePriceQuote(c.unit_price,c.price_tiers??[],count);
   const valid=Number.isInteger(count) && count>=c.min_quantity && count<=c.max_quantity &&
-    (auto || (new Set(numbers).size===count && numbers.every(n=>n>=0 && n<c.total_numbers)));
+    (!free || count<=free.size) && (auto || !issue);
+  function toggleNumber(n:number){
+    if(numbers.includes(n)) setManual(numbers.filter(value=>value!==n).join(", "));
+    else if(count<c.max_quantity) setManual([...numbers,n].join(", "));
+  }
   function choose(row:Customer|null){
     setCustomer(row);setNewBuyer(!row);setName(row?.name??"");setPhone(row?.phone_e164??"");setEmail(row?.email??"");
     setError("");key.current="";
@@ -75,7 +90,7 @@ function AssistedForm({campaign:c,available,whatsapp}:Props){
         <strong className="block">{row.name||"Sem nome"}</strong>{row.phone_e164} · {row.email||"Sem e-mail no perfil"}
       </button>)}
       <Button variant="outline" onClick={()=>choose(null)}>Cadastrar novo cliente</Button>
-    </> : <form onSubmit={e=>{
+    </> : <form className="min-w-0" onSubmit={e=>{
       e.preventDefault();
       if(!valid || busy) return;
       start(async()=>{
@@ -99,25 +114,39 @@ function AssistedForm({campaign:c,available,whatsapp}:Props){
         <label>E-mail para o Pix<Input type="email" disabled={!!customer?.email} required={newBuyer} value={email} onChange={e=>setEmail(e.target.value)}/></label>
         {!customer?.email && !newBuyer && <p className="text-xs">Deixe em branco se já usou um e-mail nesta modalidade.</p>}
         <strong>{c.title} · {c.min_quantity} a {c.max_quantity} cotas</strong>
-        {c.selection_mode==="both" && <label>Seleção
-          <select value={auto?"auto":"manual"} onChange={e=>setAuto(e.target.value==="auto")} className="block w-full rounded-lg border bg-background p-2">
-            <option value="manual">Escolher números</option><option value="auto">Aleatória</option>
-          </select>
-        </label>}
+        {c.selection_mode!=="automatic" && <div role="group" aria-label="Seleção de cotas" className="flex gap-1 rounded-xl bg-muted p-1">
+          {(["grid","manual","auto"] as const).map(option=>{
+            if(option==="auto" && c.selection_mode!=="both")return null;
+            return <button type="button" key={option} aria-pressed={option==="grid"?grid:option==="manual"?!auto&&!grid:auto}
+              disabled={option==="grid" && (!available?.length || !!issue)}
+              onClick={()=>setMode(option)}
+              className="min-h-9 flex-1 rounded-lg text-xs font-semibold aria-pressed:bg-background aria-pressed:shadow-sm disabled:opacity-50">
+              {{grid:"Disponíveis",manual:"Digitar",auto:"Aleatória"}[option]}
+            </button>;
+          })}
+        </div>}
         {auto?<label>Quantidade<Input type="number" required min={c.min_quantity} max={c.max_quantity} value={qty} onChange={e=>setQty(Number(e.target.value))}/></label>:
-          <label>Números separados por vírgula<textarea required rows={3} className="w-full rounded-lg border p-2" value={manual} onChange={e=>setManual(e.target.value)}/></label>}
+          grid && !issue ? <div className="rf-assisted-grid" role="group" aria-label="Cotas disponíveis">
+            <RaffleNumberGrid campaign={c.id} total={c.total_numbers} numbers={rowsFree} selected={numbers}
+              disabled={busy} limit={c.max_quantity} filter="available" target={null} onSelect={toggleNumber}/>
+          </div> :
+          <label>Números separados por vírgula<textarea required rows={2} placeholder="Ex. 003, 018, 042" className="w-full rounded-lg border p-2" value={manual} onChange={e=>setManual(e.target.value)}/></label>}
+        {!auto && !available && <p role="status">Lista indisponível. Digite os números ou atualize a página.</p>}
         {available?.length===0 && <p role="status">Nenhuma cota disponível. Atualize a campanha para conferir.</p>}
-        {available && available.length>0 && available.length<=c.max_quantity &&
-          <Button variant="outline" type="button" onClick={()=>{setQty(available.length);setManual(available.join(", "));}}>
-            Selecionar todas as {available.length} disponíveis
-          </Button>}
-        {available && available.length>c.max_quantity && <p>{available.length} livres. O limite por reserva é {c.max_quantity}.</p>}
+        {!!available?.length && <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <span>{available.length} livres{!auto && !issue && ` · ${count} marcadas`}</span>
+          {available.length<=c.max_quantity &&
+            <button className="min-h-7 font-semibold underline" type="button" onClick={()=>{if(auto)setQty(available.length);else setManual(available.join(", "));}}>
+              Selecionar todas
+            </button>}
+          {!auto && manual && <button type="button" className="min-h-7 underline" onClick={()=>setManual("")}>Limpar</button>}
+        </div>}
         <div className="rounded-xl bg-muted p-3" aria-live="polite">
           {valid?<><strong>{count} × {raffleMoney(price.unit_price)} = {raffleMoney(price.total)}</strong>
-            {price.discount>0 && <p>Desconto de {raffleMoney(price.discount)}</p>}</>:<p>Confira os limites e evite números repetidos.</p>}
+            {price.discount>0 && <p>Desconto de {raffleMoney(price.discount)}</p>}</>:<p>{(!auto && issue) || (count===0 ? "Selecione as cotas para ver o total." : "Confira a quantidade e os limites da campanha.")}</p>}
         </div>
         {whatsapp && <label className="flex gap-2"><input type="checkbox" checked={notify} onChange={e=>setNotify(e.target.checked)}/>Cliente autorizou o envio da reserva, lembrete, confirmação e prêmio pelo WhatsApp.</label>}
-        <label className="flex gap-2"><input type="checkbox" required/>Conferi o cliente, o telefone e o total.</label>
+        <label className="flex gap-2"><input key={auto ? "auto-"+qty : manual} type="checkbox" required/>Conferi o cliente, o telefone e o total.</label>
         <Button type="submit" className="h-11" disabled={!valid||busy||available?.length===0}>{busy?"Reservando…":"Confirmar e gerar Pix"}</Button>
       </fieldset>
     </form>}

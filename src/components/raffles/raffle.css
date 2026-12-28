@@ -46,3 +46,19 @@
 .raffle-admin [data-slot=button]{min-height:36px;height:auto;white-space:normal;padding-top:8px;padding-bottom:8px}.raffle-admin [data-slot=button][data-variant=default]{background:#0a0a0a;color:#facc15}.dark .raffle-admin [data-slot=button][data-variant=default]{background:#facc15;color:#0a0a0a}
 
 .rf-checkout[data-guest=true]{bottom:12px}.rf-checkout-empty{position:static;padding:8px 0;border-top:1px solid var(--border)}.rf-checkout-hint{grid-column:1/-1;display:flex;align-items:center;gap:4px;font-size:10px;color:var(--muted-foreground);margin:0}.rf-checkout>.rf-caption{grid-column:1/-1}
+
+.rf-assisted-grid {
+  max-height: min(8.5rem, 23dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 6px;
+  background: var(--muted);
+}
+.rf-assisted-grid [aria-busy="false"] {
+  grid-template-columns: repeat(auto-fit, minmax(2.65rem, 1fr));
+  gap: 5px;
+}
+.rf-assisted-grid .rf-quota { min-height: 36px; scroll-margin: 6px; }
+.rf-assisted-grid .rf-quota:disabled { opacity: .5; }
