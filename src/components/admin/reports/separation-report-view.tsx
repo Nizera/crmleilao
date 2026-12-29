@@ -12,6 +12,7 @@ import { changeReportItemsShippingAction, getSeparationReportAction, moveReportI
 import { handleStoreOrderAction } from "@/app/actions/store";
 import { PrintButton } from "@/components/admin/reports/print-button";
 import { BoxPhotoButton } from "@/components/admin/reports/box-photo-button";
+import { boxPhotoDatesForCustomer } from "@/lib/box-photo";
 import { Button } from "@/components/ui/button";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -111,6 +112,7 @@ export function SeparationReportView({ initialDate, initialReport, readOnly = fa
   const [gallery, setGallery] = useState<{ src: string; alt: string }[]>([]);
   const [imageIndex, setImageIndex] = useState<number | null>(null);
   const [loadingImages, setLoadingImages] = useState<string | null>(null);
+  const [showMovedPhotoHint, setShowMovedPhotoHint] = useState(false);
   const [isPending, startTransition] = useTransition();
   const busy = useRef(false);
   const moveConfirming = useRef(false);
@@ -258,6 +260,7 @@ export function SeparationReportView({ initialDate, initialReport, readOnly = fa
             return;
           }
           setMoveConfirmation(null);
+          if (movementFilter === UNMOVED) setShowMovedPhotoHint(true);
           const refreshed = await getSeparationReportAction(date);
           if (refreshed.ok) setReport(refreshed.data); else toast.error(refreshed.error);
           return;
@@ -274,6 +277,7 @@ export function SeparationReportView({ initialDate, initialReport, readOnly = fa
           return;
         }
         toast.success(`${result.data.moved} item(ns) movimentado(s) para a caixa do cliente.`);
+        if (movementFilter === UNMOVED) setShowMovedPhotoHint(true);
         setMoveConfirmation(null);
         if (confirmation.clearSelection) setSelectedIds(current => current.filter(id => !ids.includes(id)));
         const refreshed = await getSeparationReportAction(date);
@@ -330,7 +334,7 @@ export function SeparationReportView({ initialDate, initialReport, readOnly = fa
         requestId: postponeRequestId ?? undefined,
       });
       if (!result.ok) { setPostponeError(result.error); return; }
-      toast.success(`${result.data.changed} item(ns) ${changeDirection === "anticipate" ? "antecipado(s)" : "adiado(s)"} para o envio de ${formatDateBR(effectiveTargetDate)}${result.data.linked ? `; ${result.data.linked} desvinculado(s) da etiqueta atual` : ""}.`);
+      toast.success(`${result.data.changed} item(ns) ${changeDirection === "anticipate" ? "antecipado(s)" : "adiado(s)"} para o envio de ${formatDateBR(effectiveTargetDate)}${result.data.linked ? `; ${result.data.linked} desvinculado(s) da etiqueta atual` : ""}. Se havia foto da caixa: adiamento total levou a foto junto; parcial marcou a foto original para refazer e a caixa nova precisa de foto nova.`);
       setPostponeOpen(false);
       setPostponeReason("");
       setPostponeResponsible("");
@@ -478,6 +482,22 @@ export function SeparationReportView({ initialDate, initialReport, readOnly = fa
         )}
       </div>
 
+      {showMovedPhotoHint && movementFilter === UNMOVED && (
+        <div role="status" className="flex flex-wrap items-center gap-3 rounded-md border border-amber-500/50 bg-amber-500/10 p-3 text-sm print:hidden">
+          <p className="min-w-0 flex-1">
+            Itens movimentados somem deste filtro. Para fotografar a caixa fechada, abra
+            <strong> Movimentados</strong> ou <strong>Todos</strong> — o botão
+            <strong> Foto da caixa</strong> fica no cliente, por data de envio.
+          </p>
+          <Button type="button" size="sm" className="min-h-11" disabled={isPending} onClick={() => { setShowMovedPhotoHint(false); refreshMovement(MOVED); }}>
+            Ver movimentados e fotografar
+          </Button>
+          <Button type="button" size="sm" variant="ghost" className="min-h-11" onClick={() => setShowMovedPhotoHint(false)}>
+            Agora não
+          </Button>
+        </div>
+      )}
+
       {/* Folha do relatório: é ela que vai para o papel. */}
       <div className="mx-auto w-full max-w-3xl rounded-md border bg-card p-6 print:max-w-none print:rounded-none print:border-0 print:bg-transparent print:p-0">
         <header className="mb-4 flex flex-wrap items-start justify-between gap-x-4 gap-y-1 border-b pb-3">
@@ -527,7 +547,9 @@ export function SeparationReportView({ initialDate, initialReport, readOnly = fa
                   )}
                 </div>
 
-                {(() => { const boxDate = report.shippingDate !== ALL ? report.shippingDate : [...customer.lots.map(lot => lot.shippingDate), ...(customer.logisticsPending ?? []).map(issue => issue.shippingDate), ...(customer.storeOrders ?? []).map(order => order.shippingDate)].filter((d): d is string => Boolean(d)).sort()[0]; return boxDate ? <BoxPhotoButton customerId={customer.customerId} customerName={customer.name ?? "Sem nome"} shippingDate={boxDate} /> : null; })()}
+                {boxPhotoDatesForCustomer(report.shippingDate !== ALL ? [report.shippingDate] : [...customer.lots.map(lot => lot.shippingDate), ...(customer.logisticsPending ?? []).map(issue => issue.shippingDate), ...(customer.storeOrders ?? []).map(order => order.shippingDate)]).map(boxDate => (
+                  <BoxPhotoButton key={`${customer.customerId}:${boxDate}`} customerId={customer.customerId} customerName={customer.name ?? "Sem nome"} shippingDate={boxDate} readOnly={readOnly} />
+                ))}
                 {customer.hasPendingPayment && <p className="mb-3 rounded-md border border-amber-500/40 bg-amber-50 p-3 text-xs font-medium text-amber-950 dark:bg-amber-950/20 dark:text-amber-200 print:bg-transparent print:text-black">Cliente com pagamentos pendentes para este envio. Os lotes pagos continuam visíveis para separação; os pendentes não estão nesta lista. Confira antes de enviar.</p>}
                 {customer.storeOrders.map(order => <div key={order.id} className="mb-3 rounded-md border border-ouro/40 p-3 break-inside-avoid">
                   <p className="flex items-center gap-2 text-sm font-semibold">{!readOnly && !order.dispatched && order.fulfillment_status !== "fulfilled" && <input type="checkbox" aria-label={`Selecionar pedido da loja ${order.code} para alterar envio`} checked={selectedIds.includes(`store:${order.id}`)} disabled={isPending} onChange={event => setSelectedIds(current => event.target.checked ? [...new Set([...current, `store:${order.id}`])] : current.filter(id => id !== `store:${order.id}`))} className="size-4 shrink-0 print:hidden" />}Loja · {order.code} {"· " + movementLabel(order.boxed_at, order.dispatched)}{order.shipmentCode ? ` · Envio ${order.shipmentCode}` : ""}</p>
@@ -669,6 +691,12 @@ export function SeparationReportView({ initialDate, initialReport, readOnly = fa
             ) : (
               <p className="rounded-md border p-3 text-sm text-muted-foreground">Nenhum item selecionado está vinculado a uma etiqueta.</p>
             )}
+            <p className="rounded-md border border-amber-500/40 bg-amber-500/5 p-3 text-sm">
+              <strong>Foto da caixa:</strong> se a caixa já foi fotografada, mover
+              <strong> tudo</strong> leva a foto junto para a nova data. Mover só
+              <strong> parte</strong> mantém a foto na data original marcada para
+              refazer, e a caixa nova precisa de uma foto nova.
+            </p>
             <Field>
               <FieldLabel>O que fazer</FieldLabel>
               <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Adiar ou antecipar">
