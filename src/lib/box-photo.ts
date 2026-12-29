@@ -67,6 +67,24 @@ const EXTENSION: Record<string, string> = {
 };
 
 /**
+ * Safari (iPhone) NÃO encoda WebP no canvas: canvas.toBlob("image/webp")
+ * devolve um PNG em silêncio, sem erro (fallback da especificação HTML).
+ * Quem confia no tipo pedido e rotula o arquivo como .webp manda PNG
+ * disfarçado e o servidor recusa — foi o caso do SAC em 29/12/2026.
+ * Regra: conferir o tipo REAL do blob; se não veio WebP, reencodar em
+ * JPEG (todo navegador encoda) em vez de subir o PNG gigante/mislabeled.
+ * Retorna o tipo do fallback, ou null se o WebP veio de verdade.
+ */
+export function boxPhotoReencodeFallback(actualBlobType: string): string | null {
+  return actualBlobType === "image/webp" ? null : "image/jpeg";
+}
+
+/** Nome do arquivo reencodado pelo tipo REAL do blob, nunca pelo pedido. */
+export function boxPhotoReencodedFileName(mimeType: string): string {
+  return `foto-caixa.${EXTENSION[mimeType] ?? "jpg"}`;
+}
+
+/**
  * Caminho no bucket privado: cliente/data/uuid.ext — sem nome, endereço ou
  * qualquer dado pessoal no caminho. O vínculo com a etiqueta é no banco.
  */
@@ -188,15 +206,23 @@ export function sniffBoxPhotoImage(bytes: Uint8Array): BoxPhotoImageInfo | null 
 }
 
 /**
- * Confere o conteúdo contra o tipo declarado: PDF/SVG/HTML disfarçado,
- * arquivo corrompido e dimensão absurda (100000×100000) são recusados.
+ * Confere o conteúdo real: PDF/SVG/HTML disfarçado, arquivo corrompido
+ * e dimensão absurda (100000×100000) são recusados. O conteúdo manda,
+ * não o tipo declarado: o Safari devolve PNG quando o canvas pede WebP
+ * e clientes antigos rotulavam esse PNG como image/webp — recusar pela
+ * divergência travava foto legítima do iPhone (SAC, 29/12/2026). O
+ * tipo farejado (sempre JPG/PNG/WebP) é o que segue para strip de
+ * metadados, caminho e content-type no bucket, então aceitar a
+ * divergência não afrouxa o anti-spoofing: quem não é foto de verdade
+ * continua sem passar no sniff.
  */
 export function boxPhotoContentError(
   bytes: Uint8Array,
-  declaredType: string,
+  // Mantido na assinatura para o chamador não mudar; quem decide é o sniff.
+  _declaredType: string,
 ): { error: string; info: null } | { error: null; info: BoxPhotoImageInfo } {
   const info = sniffBoxPhotoImage(bytes);
-  if (!info || info.mimeType !== declaredType) {
+  if (!info) {
     return { error: "O arquivo não é uma foto JPG, PNG ou WebP válida. Tire outra foto da caixa.", info: null };
   }
   if (
