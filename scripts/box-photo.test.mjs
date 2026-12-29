@@ -8,6 +8,8 @@ import {
   boxPhotoContentError,
   boxPhotoDatesForCustomer,
   boxPhotoFileError,
+  boxPhotoReencodeFallback,
+  boxPhotoReencodedFileName,
   boxPhotoStoragePath,
   boxPhotoVisibleToCustomer,
   sniffBoxPhotoImage,
@@ -227,8 +229,8 @@ test("Foto da caixa: spoofing, corrompido e dimensao absurda recusados", () => {
   assert.match(boxPhotoContentError(svg, "image/png").error, /não é uma foto/);
   const html = bytes("<html><script>alert(1)</script></html>");
   assert.match(boxPhotoContentError(html, "image/webp").error, /não é uma foto/);
-  // Tipo declarado diferente do conteudo real.
-  assert.match(boxPhotoContentError(jpegWithExif(), "image/png").error, /não é uma foto/);
+  // Tipo declarado divergente nao recusa: o conteudo farejado manda
+  // (caso Safari abaixo). Quem nao e foto continua recusado acima.
   // Corrompido/truncado.
   assert.match(boxPhotoContentError(bytes([0xff, 0xd8, 0xff]), "image/jpeg").error,
     /não é uma foto/);
@@ -242,6 +244,38 @@ test("Foto da caixa: spoofing, corrompido e dimensao absurda recusados", () => {
   const ok = boxPhotoContentError(jpegWithExif(), "image/jpeg");
   assert.equal(ok.error, null);
   assert.equal(ok.info.width, 800);
+});
+
+// SAC no iPhone, 29/12/2026: foto HEIC decodificou, mas o Safari nao
+// encoda WebP no canvas — toBlob("image/webp") devolve PNG em silencio
+// e o cliente rotulava o PNG como image/webp. O servidor farejava PNG,
+// via divergencia do declarado e recusava foto legitima. O estresse
+// anterior nao pegou porque testava bytes sinteticos no Node, sem
+// canvas de navegador (e WebKit de Linux encoda WebP, Safari nao).
+test("Foto da caixa: Safari devolve PNG no lugar de WebP (HEIC do iPhone)", () => {
+  // Cliente: blob que nao veio WebP cai para JPEG; WebP de verdade fica.
+  assert.equal(boxPhotoReencodeFallback("image/png"), "image/jpeg");
+  assert.equal(boxPhotoReencodeFallback("image/webp"), null);
+  assert.equal(boxPhotoReencodedFileName("image/jpeg"), "foto-caixa.jpg");
+  assert.equal(boxPhotoReencodedFileName("image/webp"), "foto-caixa.webp");
+  assert.equal(boxPhotoReencodedFileName("image/png"), "foto-caixa.png");
+
+  // Servidor: PNG rotulado webp (cliente antigo em cache) entra pelo
+  // conteudo real, com info PNG para strip/caminho/content-type.
+  const pngAsWebp = boxPhotoContentError(pngWithText(), "image/webp");
+  assert.equal(pngAsWebp.error, null);
+  assert.deepEqual(pngAsWebp.info, { mimeType: "image/png", width: 10, height: 10 });
+  const clean = stripBoxPhotoMetadata(pngWithText(), pngAsWebp.info.mimeType);
+  assert.equal(contains(clean, "GPS"), false);
+
+  // JPEG rotulado webp idem; disfarcado de verdade continua fora.
+  const jpegAsWebp = boxPhotoContentError(jpegWithExif(), "image/webp");
+  assert.equal(jpegAsWebp.error, null);
+  assert.equal(jpegAsWebp.info.mimeType, "image/jpeg");
+  assert.match(
+    boxPhotoContentError(bytes("%PDF-1.7 conteudo"), "image/webp").error,
+    /não é uma foto/,
+  );
 });
 
 test("Foto da caixa: duas etiquetas mesma data, foto em um card so", () => {

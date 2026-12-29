@@ -12,7 +12,12 @@ import {
 import { Button } from "@/components/ui/button";
 import { formatDateBR } from "@/lib/lots";
 import { spDayOf } from "@/lib/dates";
-import { BOX_PHOTO_MAX_BYTES, type BoxPhoto } from "@/lib/box-photo";
+import {
+  BOX_PHOTO_MAX_BYTES,
+  boxPhotoReencodeFallback,
+  boxPhotoReencodedFileName,
+  type BoxPhoto,
+} from "@/lib/box-photo";
 
 /**
  * Foto da mercadoria da caixa, na separação: um toque abre a câmera ou a
@@ -24,7 +29,9 @@ import { BOX_PHOTO_MAX_BYTES, type BoxPhoto } from "@/lib/box-photo";
  * WebP, lado máximo 1600, alvo ~500 KB, como nas fotos de lote): isso
  * descarta o EXIF/GPS do celular da equipe e garante que o arquivo
  * caiba no corpo que a Vercel aceita (4,5 MB). Se o reencode falhar, a
- * foto NÃO sobe crua.
+ * foto NÃO sobe crua. Safari/iPhone não encoda WebP no canvas e
+ * devolve PNG em silêncio: conferir o tipo real do blob e cair para
+ * JPEG, nunca rotular PNG como .webp (SAC travou nisso em 29/12/2026).
  */
 export function BoxPhotoButton({
   customerId,
@@ -259,19 +266,32 @@ async function reencodeBoxPhoto(file: File): Promise<File> {
       canvas.height = height;
       const ctx = canvas.getContext("2d");
       if (!ctx) throw new Error("canvas indisponível");
+      // Fundo branco: o fallback JPEG não tem transparência.
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(0, 0, width, height);
       ctx.drawImage(bitmap, 0, 0, width, height);
-      const blob = await new Promise<Blob | null>((resolve) =>
+      let blob = await new Promise<Blob | null>((resolve) =>
         canvas.toBlob(resolve, "image/webp", pass.quality),
       );
+      if (!blob) throw new Error("reencode falhou");
+      // Safari devolve PNG quando pedem WebP, sem avisar. PNG de foto
+      // é gigante e rotulado como .webp o servidor recusa: reencoda o
+      // mesmo canvas em JPEG e usa o tipo real do blob.
+      const fallbackType = boxPhotoReencodeFallback(blob.type);
+      if (fallbackType) {
+        blob = await new Promise<Blob | null>((resolve) =>
+          canvas.toBlob(resolve, fallbackType, pass.quality),
+        );
+        if (!blob || blob.type !== fallbackType) throw new Error("reencode falhou");
+      }
       canvas.width = 0;
       canvas.height = 0;
-      if (!blob) throw new Error("reencode falhou");
       best = blob;
       if (blob.size <= REENCODE_TARGET_BYTES) break;
     }
     if (!best) throw new Error("reencode falhou");
-    return new File([best], "foto-caixa.webp", {
-      type: "image/webp",
+    return new File([best], boxPhotoReencodedFileName(best.type), {
+      type: best.type,
       lastModified: Date.now(),
     });
   } finally {
@@ -288,11 +308,22 @@ async function decodeImage(file: File): Promise<ImageBitmap> {
     try {
       return await createImageBitmap(file);
     } catch {
+      // HEIC de iPhone: quem decodifica no Safari é o elemento <img>.
       const url = URL.createObjectURL(file);
       try {
         const image = new Image();
         image.src = url;
-        await image.decode();
+        try {
+          await image.decode();
+        } catch {
+          // decode() pode recusar HEIC em Safari antigo mesmo com a
+          // imagem carregável: espera o load antes de desistir.
+          await new Promise<void>((resolve, reject) => {
+            image.onload = () => resolve();
+            image.onerror = () => reject(new Error("decode falhou"));
+            if (image.complete && image.naturalWidth > 0) resolve();
+          });
+        }
         return await createImageBitmap(image);
       } finally {
         URL.revokeObjectURL(url);
