@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { toast } from "sonner";
 
-import { adjustCatalogStock, adjustStock, deleteCatalogItem, updateCatalogItem, updateCatalogPackaging } from "@/app/actions/stock";
+import { adjustCatalogStock, adjustStock, deleteCatalogItem, resolveCatalogAlertAction, updateCatalogItem, updateCatalogPackaging } from "@/app/actions/stock";
 import { Button } from "@/components/ui/button";
 import { DateBR } from "@/components/ui/date-br";
 import { Input } from "@/components/ui/input";
@@ -25,7 +25,7 @@ import {
   TabsList,
   TabsTrigger,
 } from "@/components/ui/tabs";
-import type { CatalogFormato, CatalogStockPage, CatalogStockRow, MovedLotBoxPage, StockMovementPage } from "@/lib/dal";
+import type { CatalogAlertRow, CatalogFormato, CatalogMovementRow, CatalogStockPage, CatalogStockRow, MovedLotBoxPage, StockMovementPage } from "@/lib/dal";
 import {
   COLOR_DOT,
   COLOR_LABELS,
@@ -34,11 +34,21 @@ import {
   type StockItem,
 } from "@/lib/stock";
 
+/** Alerta com id/status para o botão de resolver (campos podem vir do DAL). */
+type CatalogAlertViewRow = CatalogAlertRow & {
+  id?: string | number | null;
+  status?: string | null;
+  aberto?: boolean | null;
+  resolvido_em?: string | null;
+};
+
 type Props = {
   stock: StockItem[];
   movements: StockMovementPage;
   movedLots: MovedLotBoxPage;
   catalog: CatalogStockPage;
+  catalogAlerts?: CatalogAlertViewRow[];
+  catalogMovements?: CatalogMovementRow[];
   catalogQuery?: string;
   catalogTipo?: string;
   catalogFormato?: CatalogFormato;
@@ -153,7 +163,89 @@ function CatalogItemActions({ row, pending, startTransition }: { row: CatalogSto
   );
 }
 
-export function StockView({ stock, movements, movedLots, catalog, catalogQuery = "", catalogTipo = "", catalogFormato = "prizm", tab = "saldo" }: Props) {
+const CATALOG_MOVE_LABELS: Record<string, string> = {
+  comprometida_arremate: "Arrematado, aguardando pagamento",
+  baixa_pagamento: "Baixa no pagamento",
+  inicio_quarentena: "Quarentena de 48h (cancelado sem pagar)",
+  fim_quarentena: "Quarentena vencida, voltou para disponível",
+  recuperada: "Lote recuperado dentro do prazo",
+  estorno_quarentena: "Estorno antes da postagem, quarentena",
+  estorno_postado: "Estorno de lote já postado (não voltou)",
+  reversao_pagamento: "Pagamento revertido",
+  liberada_sem_arremate: "Encerrado sem arrematante, liberado",
+  liberada_exclusao_lote: "Lote do cliente excluído, liberado",
+  ajuste_manual: "Ajuste manual de saldo",
+  transicao_retroativa: "Transição para quarentena (retroativo)",
+};
+
+function CatalogAlertsAndMovements({ alerts, movements }: { alerts: CatalogAlertViewRow[]; movements: CatalogMovementRow[] }) {
+  const router = useRouter();
+  const [pending, startTransition] = useTransition();
+  if (!alerts.length && !movements.length) return null;
+  return (
+    <div className="grid gap-4">
+      {alerts.length > 0 && (
+        <section className="grid gap-2 rounded-md border border-amber-500/50 bg-amber-50/60 p-3 dark:bg-amber-950/20" aria-label="Alertas do estoque">
+          <h3 className="text-sm font-semibold">Alertas do estoque ({alerts.length})</h3>
+          <ul className="grid gap-1.5 text-sm">
+            {alerts.map((a, i) => {
+              const aberto = a.aberto ?? (!a.resolvido_em && (!a.status || ["aberto", "open", "pendente"].includes(a.status.toLowerCase())));
+              return (
+                <li key={a.id ?? i} className="flex flex-wrap items-start justify-between gap-2">
+                  <span className="min-w-0 flex-1 break-words">
+                    <strong>{a.codigo ?? "Item"}{a.nome ? ` — ${a.nome}` : ""}</strong>
+                    {a.cliente ? ` · ${a.cliente}` : ""}: {a.detalhe}
+                    {a.vence_em ? <> Vence em <DateBR time value={a.vence_em} />.</> : null}
+                  </span>
+                  {aberto && a.id != null && (
+                    <form action={(fd) => startTransition(async () => {
+                      const r = await resolveCatalogAlertAction(fd);
+                      if (!r.ok) { toast.error(r.error); return; }
+                      router.refresh();
+                      toast.success("Alerta resolvido.");
+                    })} className="shrink-0">
+                      <input type="hidden" name="alerta_id" value={a.id} />
+                      <input type="hidden" name="id" value={a.id} />
+                      <Button type="submit" size="sm" variant="outline" disabled={pending}>Resolver alerta</Button>
+                    </form>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
+      {movements.length > 0 && (
+        <section className="grid gap-2" aria-label="Movimentações do catálogo">
+          <h3 className="text-sm font-semibold">Movimentações do catálogo (últimas {movements.length})</h3>
+          <div className="overflow-x-auto rounded-md border">
+            <Table>
+              <TableHeader><TableRow>
+                <TableHead>Quando</TableHead><TableHead>Item</TableHead><TableHead>Movimento</TableHead>
+              </TableRow></TableHeader>
+              <TableBody>
+                {movements.map((m) => (
+                  <TableRow key={m.id}>
+                    <TableCell className="max-w-24 whitespace-normal text-muted-foreground">
+                      <DateBR time value={m.created_at} />
+                      <span className="block break-words text-xs">{m.actor ?? "sistema"}</span>
+                    </TableCell>
+                    <TableCell className="max-w-28 whitespace-normal break-words font-medium">{m.codigo ?? "—"}{m.nome ? <span className="block text-xs font-normal text-muted-foreground">{m.nome}</span> : null}</TableCell>
+                    <TableCell className="min-w-36 whitespace-normal break-words">{CATALOG_MOVE_LABELS[m.tipo] ?? m.tipo}
+                      {typeof m.detalhe?.motivo === "string" && m.detalhe.motivo ? <span className="block text-xs text-muted-foreground">{String(m.detalhe.motivo)}</span> : null}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        </section>
+      )}
+    </div>
+  );
+}
+
+export function StockView({ stock, movements, movedLots, catalog, catalogQuery = "", catalogTipo = "", catalogFormato = "prizm", tab = "saldo", catalogAlerts = [], catalogMovements = [] }: Props) {
   const isGold = catalogFormato === "gold_crumple";
   const isVariedades = catalogFormato === "legends";
   const catalogTab = isGold ? "catalogo-gold" : isVariedades ? "variedades" : "catalogo";
@@ -212,7 +304,7 @@ export function StockView({ stock, movements, movedLots, catalog, catalogQuery =
         <div>
           <h2 className="text-xl font-semibold tracking-tight">Estoque</h2>
           <p className="text-sm text-muted-foreground">
-            20 jogadores × 4 cores. A baixa acontece quando o lote é movimentado para a caixa do cliente.
+            20 jogadores × 4 cores. A baixa acontece no pagamento; lote cancelado sem pagar fica em quarentena de 48h para o cliente recuperar.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
@@ -231,7 +323,7 @@ export function StockView({ stock, movements, movedLots, catalog, catalogQuery =
       </div>
 
       <Tabs key={activeTab} defaultValue={activeTab}>
-        <TabsList>
+        <TabsList className="flex h-auto! w-full max-w-full flex-wrap justify-start gap-1 md:w-fit md:flex-nowrap">
           <TabsTrigger value="saldo">Saldo</TabsTrigger>
           <TabsTrigger value="movimentos">
             Movimentações ({movements.total})
@@ -492,7 +584,7 @@ export function StockView({ stock, movements, movedLots, catalog, catalogQuery =
         </TabsContent>
 
         <TabsContent value="caixas" className="pt-4">
-          <p className="mb-3 text-sm text-muted-foreground">Lotes já separados, com a baixa de estoque concluída, aguardando envio.</p>
+          <p className="mb-3 text-sm text-muted-foreground">Lotes movimentados para a caixa do cliente, aguardando envio.</p>
           <div className="overflow-x-auto rounded-md border">
             <Table>
               <TableHeader><TableRow><TableHead>Movimentado</TableHead><TableHead>Cliente</TableHead><TableHead>Lote</TableHead><TableHead>Itens na caixa</TableHead></TableRow></TableHeader>
@@ -536,7 +628,7 @@ export function StockView({ stock, movements, movedLots, catalog, catalogQuery =
 
         <TabsContent value="variedades" className="flex flex-col gap-4 pt-4">
           <p className="text-sm text-muted-foreground">
-            Variedades: álbuns, pacotes, kits e outros produtos já leiloados. Monte o lote na Programação com foto, título e inicial de referência preenchidos.
+            Variedades: álbuns, pacotes, kits e outros produtos já leiloados. Monte o lote na Programação com foto, título e inicial de referência preenchidos. Item sem saldo lançado monta lote sem reserva; ao lançar saldo, a programação passa a reservar.
           </p>
           <form method="get" className="flex flex-wrap items-end gap-2">
             <input type="hidden" name="t" value="variedades" />
@@ -561,7 +653,7 @@ export function StockView({ stock, movements, movedLots, catalog, catalogQuery =
                 <p className="text-xs text-muted-foreground">
                   {row.codigo} · Inicial ref.: {row.preco_cents ? `R$ ${(row.preco_cents / 100).toFixed(2).replace(".", ",")}` : "a definir"}
                 </p>
-                <p className="text-xs text-muted-foreground">Saldo: {row.qty_on_hand} un. · Peso (kg) e medidas da caixa (cm):</p>
+                <p className="text-xs text-muted-foreground">Saldo: {row.qty_on_hand} un.{row.controlado ? ` · reservado ${row.qty_reservado} · aguardando pgto ${row.qty_comprometido} · quarentena ${row.qty_quarentena} · disponível ${row.qty_disponivel}` : " · sem saldo lançado (monta lote sem reserva)"} · Peso (kg) e medidas da caixa (cm):</p>
                 <PackagingForm row={row} pending={pending} startTransition={startTransition} />
                 <CatalogItemActions row={row} pending={pending} startTransition={startTransition} />
                 <Button asChild size="sm" variant="outline" className="mt-auto">
@@ -579,8 +671,8 @@ export function StockView({ stock, movements, movedLots, catalog, catalogQuery =
         <TabsContent value={catalogTab} className="flex flex-col gap-4 pt-4">
           <p className="text-sm text-muted-foreground">
             {isGold
-              ? "Gold Crumple: 980 base. Busque por código (ex.: SCO10), nome ou seleção, ajuste o saldo e monte o lote na Programação."
-              : "Prizm: 980 base + 20 Extra Sticker. Busque por código (ex.: SCO10), nome ou seleção, ajuste o saldo e monte o lote na Programação. Fotos entram em fases."}
+              ? "Gold Crumple: 980 base. Busque por código (ex.: SCO10), nome ou seleção, ajuste o saldo e monte o lote na Programação. Ao salvar a programação, o lote reserva o saldo do item: a mesma unidade não entra em outro lote. A baixa é no pagamento; lote cancelado sem pagar fica em quarentena de 48h para o cliente recuperar, sem voltar para disponível."
+              : "Prizm: 980 base + 20 Extra Sticker. Busque por código (ex.: SCO10), nome ou seleção, ajuste o saldo e monte o lote na Programação. Ao salvar a programação, o lote reserva o saldo do item: a mesma unidade não entra em outro lote. A baixa é no pagamento; lote cancelado sem pagar fica em quarentena de 48h para o cliente recuperar, sem voltar para disponível."}
           </p>
           <form method="get" className="flex flex-wrap items-end gap-2">
             <input type="hidden" name="t" value={catalogTab} />
@@ -604,18 +696,33 @@ export function StockView({ stock, movements, movedLots, catalog, catalogQuery =
           <div className="overflow-x-auto rounded-md border">
             <Table>
               <TableHeader><TableRow>
-                <TableHead>Código</TableHead><TableHead>Nome</TableHead><TableHead>Seleção</TableHead>
-                <TableHead>Tipo</TableHead><TableHead className="text-right">Saldo</TableHead>
-                <TableHead>Ajustar (delta)</TableHead><TableHead>Embalagem (kg/cm)</TableHead><TableHead>Item</TableHead><TableHead>Lote</TableHead>
+                <TableHead>Item</TableHead>
+                <TableHead className="min-w-32 whitespace-normal text-right">Saldo · Reservado · Aguardando · Quarentena · Disponível</TableHead>
+                <TableHead>Seleção</TableHead><TableHead>Tipo</TableHead>
+                <TableHead>Ajustar (delta)</TableHead><TableHead>Embalagem (kg/cm)</TableHead><TableHead>Ações</TableHead><TableHead>Lote</TableHead>
               </TableRow></TableHeader>
               <TableBody>
                 {catalog.rows.map((row) => (
                   <TableRow key={row.id}>
-                    <TableCell className="font-mono font-semibold">{row.codigo}</TableCell>
-                    <TableCell className="font-medium">{row.nome}</TableCell>
+                    <TableCell className="max-w-40 whitespace-normal break-words">
+                      <span className="block font-mono text-xs font-semibold text-muted-foreground">{row.codigo}</span>
+                      <span className="block font-medium">{row.nome}</span>
+                    </TableCell>
+                    <TableCell className="min-w-32 whitespace-normal text-right font-medium tabular-nums">
+                      {row.qty_on_hand}
+                      {row.controlado
+                        ? (
+                          <span className="grid text-xs font-normal text-muted-foreground">
+                            <span>reservado {row.qty_reservado}</span>
+                            <span>aguardando pgto {row.qty_comprometido}</span>
+                            <span>quarentena {row.qty_quarentena}</span>
+                            <span>disponível {row.qty_disponivel}</span>
+                          </span>
+                        )
+                        : <span className="block text-xs font-normal text-muted-foreground">sem saldo lançado</span>}
+                    </TableCell>
                     <TableCell className="text-muted-foreground">{row.selecao}</TableCell>
                     <TableCell className="text-muted-foreground">{row.tipo === "extra" ? "Extra" : "Base"}</TableCell>
-                    <TableCell className="text-right font-medium tabular-nums">{row.qty_on_hand}</TableCell>
                     <TableCell>
                       <form action={(fd) => startTransition(async () => {
                         const r = await adjustCatalogStock(fd);
@@ -640,7 +747,7 @@ export function StockView({ stock, movements, movedLots, catalog, catalogQuery =
                   </TableRow>
                 ))}
                 {catalog.rows.length === 0 && (
-                  <TableRow><TableCell colSpan={9} className="h-28 text-center text-muted-foreground">
+                  <TableRow><TableCell colSpan={8} className="h-28 text-center text-muted-foreground">
                     Nenhum item — confira a busca ou a migração do catálogo{isGold ? " Gold Crumple (20261217190000)" : ""}.
                   </TableCell></TableRow>
                 )}
@@ -660,6 +767,7 @@ export function StockView({ stock, movements, movedLots, catalog, catalogQuery =
               </div>
             </div>
           )}
+          <CatalogAlertsAndMovements alerts={catalogAlerts} movements={catalogMovements} />
         </TabsContent>
         )}
       </Tabs>

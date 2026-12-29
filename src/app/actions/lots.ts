@@ -26,9 +26,216 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { prepareLotFinancialChange } from "@/lib/lot-payment-guard";
 import { lotPricing } from "@/lib/lot-pricing";
 import { notifyLandingChanged } from "@/lib/landing-live-server";
+import { notifyCustomer } from "@/lib/notifications-server";
 import { after } from "next/server";
 
 const failure = (error: string): ActionResult<never> => ({ ok: false, error });
+
+type SupabaseClient = Awaited<ReturnType<typeof createClient>>;
+
+type EtiquetaAlerta = {
+  catalogo_id: string;
+  customer_id: string | null;
+  crm_lot_id: string;
+  estado: string;
+  quarentena_ate: string | null;
+  item: { codigo: string } | { codigo: string }[] | null;
+};
+
+const etiquetaVencida = (e: EtiquetaAlerta) =>
+  e.estado === "liberada" ||
+  !e.quarentena_ate ||
+  Date.parse(e.quarentena_ate) <= Date.now();
+
+const codigoDaEtiqueta = (e: EtiquetaAlerta) =>
+  (Array.isArray(e.item) ? e.item[0]?.codigo : e.item?.codigo) ?? null;
+
+/**
+ * Alerta `pagamento_tardio_sem_unidade` com catálogo e cliente reais vindos
+ * das etiquetas — nunca para lote inocente.
+ *
+ * No lote (batch), a RPC é atômica e o erro não traz o id do lote: o culpado
+ * é identificado pelo `details`/`message` do erro (uuid do lote, se vier, ou
+ * o código do item citado — "quarentena de 48h do item CODIGO — nome") cruzado
+ * com as etiquetas vencidas dos lotes selecionados. Sem identificação segura,
+ * nenhum alerta é registrado (só log), em vez de alertar a seleção inteira.
+ * Na recuperação individual o lote já é conhecido e o alerta é só dele.
+ */
+async function registrarAlertasSemUnidade(
+  supabase: SupabaseClient,
+  lotIds: string[],
+  detalhe: string,
+  opts: {
+    somenteCulpados?: boolean;
+    erro?: { message: string; details?: string | null; hint?: string | null };
+  } = {},
+): Promise<string[]> {
+  try {
+    const [{ data: etiquetas, error: etiquetasError }, { data: lotes }] =
+      await Promise.all([
+        supabase
+          .from("catalogo_etiquetas")
+          .select(
+            "catalogo_id, customer_id, crm_lot_id, estado, quarentena_ate, item:catalogo_figurinhas(codigo)",
+          )
+          .in("crm_lot_id", lotIds)
+          .in("estado", ["quarentena", "liberada"]),
+        supabase.from("lots").select("id, code, customer_id").in("id", lotIds),
+      ]);
+    if (etiquetasError) throw etiquetasError;
+
+    const todas = (etiquetas ?? []) as unknown as EtiquetaAlerta[];
+    let fonte: EtiquetaAlerta[];
+
+    if (opts.somenteCulpados) {
+      const textoErro = [opts.erro?.details, opts.erro?.hint, opts.erro?.message]
+        .filter(Boolean)
+        .join(" ");
+      const uuidsNoErro = new Set(
+        (textoErro.match(
+          /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi,
+        ) ?? []).map((uuid) => uuid.toLowerCase()),
+      );
+      const culpadosPorUuid = lotIds.filter((id) =>
+        uuidsNoErro.has(id.toLowerCase()),
+      );
+      if (culpadosPorUuid.length > 0) {
+        fonte = todas.filter((e) => culpadosPorUuid.includes(e.crm_lot_id));
+      } else {
+        const codigoErro = textoErro
+          .match(/quarentena de 48h do item\s+(.+?)\s+—/)?.[1]
+          ?.trim()
+          .toLowerCase();
+        const vencidas = todas.filter(etiquetaVencida);
+        fonte = codigoErro
+          ? vencidas.filter(
+              (e) => codigoDaEtiqueta(e)?.trim().toLowerCase() === codigoErro,
+            )
+          : vencidas;
+        if (fonte.length === 0 && codigoErro) {
+          fonte = todas.filter(
+            (e) => codigoDaEtiqueta(e)?.trim().toLowerCase() === codigoErro,
+          );
+        }
+      }
+      if (fonte.length === 0) {
+        console.error(
+          "[lots] quarentena sem unidade: lote culpado não identificado no erro; nenhum alerta registrado.",
+          detalhe,
+        );
+        return [];
+      }
+    } else {
+      const vencidas = todas.filter(etiquetaVencida);
+      fonte = vencidas.length > 0 ? vencidas : todas;
+    }
+
+    const lotePorId = new Map((lotes ?? []).map((lote) => [lote.id, lote]));
+    // Um alerta por (lote, catálogo): dupla do mesmo item não duplica.
+    const porLoteCatalogo = new Map<
+      string,
+      { lotId: string; catalogoId: string | null; customerId: string | null }
+    >();
+    for (const etiqueta of fonte) {
+      const chave = `${etiqueta.crm_lot_id}:${etiqueta.catalogo_id}`;
+      if (!porLoteCatalogo.has(chave)) {
+        porLoteCatalogo.set(chave, {
+          lotId: etiqueta.crm_lot_id,
+          catalogoId: etiqueta.catalogo_id,
+          customerId:
+            etiqueta.customer_id ??
+            lotePorId.get(etiqueta.crm_lot_id)?.customer_id ??
+            null,
+        });
+      }
+    }
+    // Lote conhecido sem etiqueta (item não controlado): alerta só dele,
+    // sem catálogo, mas com o cliente real do lote.
+    if (!opts.somenteCulpados && porLoteCatalogo.size === 0) {
+      for (const lotId of lotIds) {
+        porLoteCatalogo.set(lotId, {
+          lotId,
+          catalogoId: null,
+          customerId: lotePorId.get(lotId)?.customer_id ?? null,
+        });
+      }
+    }
+
+    const alertados = new Set<string>();
+    for (const alerta of porLoteCatalogo.values()) {
+      const { error } = await supabase.rpc("catalogo_registrar_alerta", {
+        p_tipo: "pagamento_tardio_sem_unidade",
+        p_catalogo_id: alerta.catalogoId,
+        p_crm_lot_id: alerta.lotId,
+        p_customer_id: alerta.customerId,
+        p_detalhe: detalhe,
+      });
+      if (error) {
+        console.error("[lots] registrar alerta sem unidade:", error.message);
+      } else {
+        alertados.add(alerta.lotId);
+      }
+    }
+    return [...alertados];
+  } catch (error) {
+    console.error(
+      "[lots] registrar alerta sem unidade:",
+      error instanceof Error ? error.message : error,
+    );
+    return [];
+  }
+}
+
+/**
+ * Cancelamento manual de lote com etiqueta: avisa o cliente com o prazo
+ * REAL da quarentena (o `quarentena_ate` gravado na etiqueta, o mais cedo
+ * entre os itens), igual ao aviso da expiração automática. Sem etiqueta em
+ * quarentena, não inventa prazo nem notifica. Nunca derruba o cancelamento.
+ */
+async function notificarCancelamentoComQuarentena(
+  lotId: string,
+  code: string,
+  customerId: string,
+): Promise<void> {
+  try {
+    const { data: etiquetas, error } = await createAdminClient()
+      .from("catalogo_etiquetas")
+      .select("quarentena_ate")
+      .eq("crm_lot_id", lotId)
+      .eq("estado", "quarentena")
+      .not("quarentena_ate", "is", null)
+      .order("quarentena_ate", { ascending: true })
+      .limit(1);
+    if (error) throw error;
+    const prazo = etiquetas?.[0]?.quarentena_ate;
+    if (!prazo) return;
+
+    const prazoFormatado = new Intl.DateTimeFormat("pt-BR", {
+      timeZone: "America/Sao_Paulo",
+      day: "2-digit",
+      month: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+    }).format(new Date(prazo));
+
+    await notifyCustomer({
+      customerId,
+      kind: "lot_cancelled_quarantine",
+      title: "Lote cancelado — prazo de recuperação",
+      body:
+        `O lote ${code} foi cancelado. Você ainda pode recuperar este lote pagando até ` +
+        `${prazoFormatado}; depois desse prazo a unidade volta para o estoque e pode ser ` +
+        "leiloada para outro cliente. Fale com o SAC para recuperar.",
+      href: "/painel",
+      dedupeKey: `lot_cancelled_quarantine:${lotId}:${prazo}`,
+    });
+  } catch (error) {
+    console.error(
+      "[lots] notificar cancelamento com quarentena:",
+      error instanceof Error ? error.message : error,
+    );
+  }
+}
 
 export async function deleteLotAction(id: string, expected: string): Promise<ActionResult<{ code: string }>> {
   try {
@@ -247,6 +454,16 @@ export async function saveLot(
         .select("id, code")
         .single();
 
+      if (error && /quarentena de 48h|unidade já saiu do estoque/.test(error.message)) {
+        // Recuperação/pagamento manual sem unidade: alerta só deste lote,
+        // com catálogo/cliente reais das etiquetas, para o SAC decidir
+        // devolução ou crédito. O lote não foi alterado.
+        await registrarAlertasSemUnidade(supabase, [values.id], error.message, {
+          erro: error,
+        });
+        revalidatePath("/admin/estoque");
+        return failure(error.message);
+      }
       if (error) return failure(`Falha ao salvar lote: ${error.message}`);
       lotId = data.id;
       code = data.code;
@@ -377,6 +594,16 @@ export async function saveLot(
       if (invite.ok) inviteUrl = invite.url;
     }
 
+    // Cancelamento manual pela edição, com etiqueta: avisa o cliente com
+    // o prazo real da quarentena gravado na etiqueta.
+    if (
+      values.id &&
+      previous?.data?.status === "pending_payment" &&
+      values.status === "cancelled"
+    ) {
+      await notificarCancelamentoComQuarentena(lotId, code, customer_id);
+    }
+
     updateTag("dashboard");
     revalidatePath("/admin/lotes");
     revalidatePath("/admin/estoque");
@@ -409,7 +636,7 @@ export async function setLotStatus(
     const supabase = await createClient();
     const { data: lot } = await supabase
       .from("lots")
-      .select("id, code, paid_at, shipped_at, status, charge_id, payment_expired_at, arremate_value, voucher_amount, moved_at")
+      .select("id, code, customer_id, paid_at, shipped_at, status, charge_id, payment_expired_at, arremate_value, voucher_amount, moved_at")
       .eq("id", id)
       .maybeSingle();
 
@@ -475,8 +702,22 @@ export async function setLotStatus(
     if (financialChange) update = update.eq("status", lot.status).is("charge_id", null).is("paid_at", null);
     if (recoverExpiredOnly) update = update.eq("payment_expired_at", lot.payment_expired_at).is("shipped_at", null);
     const { data: updated, error } = await update.select("id,status");
+    if (error && /quarentena de 48h|unidade já saiu do estoque/.test(error.message)) {
+      // Recuperação individual sem unidade: alerta só deste lote, com
+      // catálogo/cliente reais das etiquetas, para o SAC decidir
+      // devolução ou crédito. O status não mudou.
+      await registrarAlertasSemUnidade(supabase, [id], error.message, { erro: error });
+      revalidatePath("/admin/estoque");
+      return failure(error.message);
+    }
     if (error) return failure(`Falha ao atualizar status: ${error.message}`);
     if (!updated?.length) return failure("O lote mudou durante a operação. Atualize a tela e tente novamente.");
+
+    // Cancelamento manual com etiqueta: a quarentena de 48h começou agora;
+    // avisa o cliente com o prazo real gravado na etiqueta.
+    if (status === "cancelled" && lot.status === "pending_payment" && lot.customer_id) {
+      await notificarCancelamentoComQuarentena(id, lot.code, lot.customer_id);
+    }
 
     updateTag("dashboard");
     revalidatePath("/admin/lotes");
@@ -504,6 +745,18 @@ export async function recoverCancelledLotsAction(ids: string[]): Promise<ActionR
     if (!parsed.success) return failure("Selecione de 1 a 200 lotes diferentes.");
     const { data, error } = await (await createClient()).rpc("recover_cancelled_lots_batch", { p_ids: parsed.data });
     if (error?.code === "PGRST202") return failure("A recuperação em lote precisa da atualização do banco. Nenhum lote foi alterado.");
+    if (error && /quarentena de 48h|unidade já saiu do estoque/.test(error.message)) {
+      // Sem unidade: alerta SÓ do lote culpado (identificado pelo erro +
+      // etiquetas), com catálogo/cliente reais, para o SAC decidir
+      // devolução ou crédito (a programação nova tem prioridade). A RPC é
+      // atômica: nenhum lote da seleção foi alterado.
+      await registrarAlertasSemUnidade(await createClient(), parsed.data, error.message, {
+        somenteCulpados: true,
+        erro: error,
+      });
+      revalidatePath("/admin/estoque");
+      return failure(error.message);
+    }
     if (error) return failure(error.code === "P0001" ? error.message : "Não foi possível recuperar os lotes. Atualize e tente novamente.");
     updateTag("dashboard");
     revalidatePath("/admin/lotes"); revalidatePath("/admin/cobrancas"); revalidatePath("/admin/relatorios"); revalidatePath("/painel", "layout");

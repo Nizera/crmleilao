@@ -1,4 +1,4 @@
-import { listCatalogStock, listLotsInCustomerBoxes, listMovements, listStock, requireAdmin } from "@/lib/dal";
+import { listCatalogAlerts, listCatalogMovements, listCatalogStock, listLotsInCustomerBoxes, listMovements, listStock, requireAdmin } from "@/lib/dal";
 import { StockView } from "@/components/admin/stock/stock-view";
 
 export const metadata = { title: "Estoque" };
@@ -21,16 +21,19 @@ export default async function EstoquePage({
   const catalogQuery = first(params.q);
   const catalogTipo = first(params.tipo);
 
-  const [stock, movements, movedLots, catalog] = await Promise.all([
+  const isCatalogTab = tab === "catalogo" || tab === "catalogo-gold" || tab === "variedades";
+  const [stock, movements, movedLots, catalog, catalogAlerts, catalogMovements] = await Promise.all([
     listStock(),
     listMovements({ page }),
     tab === "caixas"
       ? listLotsInCustomerBoxes(boxesPage)
       : Promise.resolve({ rows: [], total: 0, page: 1, pageSize: 25 }),
-    tab === "catalogo" || tab === "catalogo-gold" || tab === "variedades"
+    isCatalogTab
       ? listCatalogStock({ query: catalogQuery, tipo: catalogTipo, formato: catalogFormato, page: Math.max(1, Number(first(params.cp)) || 1) })
       : Promise.resolve({ rows: [], total: 0, page: 1, pageSize: 60 }),
+    isCatalogTab ? listCatalogAlerts() : Promise.resolve([]),
+    isCatalogTab ? listCatalogMovements() : Promise.resolve([]),
   ]);
 
-  return <StockView stock={stock} movements={movements} movedLots={movedLots} catalog={catalog} catalogQuery={catalogQuery} catalogTipo={catalogTipo} catalogFormato={catalogFormato} tab={tab} />;
+  return <StockView stock={stock} movements={movements} movedLots={movedLots} catalog={catalog} catalogQuery={catalogQuery} catalogTipo={catalogTipo} catalogFormato={catalogFormato} tab={tab} catalogAlerts={catalogAlerts} catalogMovements={catalogMovements} />;
 }
