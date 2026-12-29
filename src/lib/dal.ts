@@ -710,6 +710,7 @@ export type CatalogFormato = "prizm" | "gold_crumple" | "legends";
 export type CatalogStockRow = {
   id: string; formato: CatalogFormato; codigo: string; nome: string; selecao: string;
   tipo: "base" | "extra"; imagem_url: string | null; qty_on_hand: number; preco_cents: number | null;
+  qty_reservado: number; qty_comprometido: number; qty_quarentena: number; qty_disponivel: number; controlado: boolean;
   peso_kg: number | null; altura_cm: number | null; largura_cm: number | null;
   comprimento_cm: number | null; caixa_indicada: string | null;
 };
@@ -738,8 +739,29 @@ export async function listCatalogStock(opts: { query?: string; tipo?: string; pa
       peso_kg: (r.peso_kg as number | null) ?? null, altura_cm: (r.altura_cm as number | null) ?? null,
       largura_cm: (r.largura_cm as number | null) ?? null, comprimento_cm: (r.comprimento_cm as number | null) ?? null,
       caixa_indicada: (r.caixa_indicada as string | null) ?? null,
-      qty_on_hand: Number((est as { qty_on_hand?: number } | null)?.qty_on_hand ?? 0) } as CatalogStockRow;
+      qty_on_hand: Number((est as { qty_on_hand?: number } | null)?.qty_on_hand ?? 0),
+      qty_reservado: 0, qty_comprometido: 0, qty_quarentena: 0, qty_disponivel: Number((est as { qty_on_hand?: number } | null)?.qty_on_hand ?? 0),
+      controlado: false } as CatalogStockRow;
   });
+  // Reserva + etiqueta/quarentena 48h (migrações 20261227130000/20261229110000). Se a migração ainda
+  // não foi aplicada, a tela segue mostrando só o saldo, sem quebrar.
+  if (rows.length) {
+    const { data: reservas, error: reservasError } = await supabase
+      .rpc("catalogo_reservas", { p_ids: rows.map(r => r.id) });
+    if (!reservasError && Array.isArray(reservas)) {
+      const byId = new Map((reservas as Array<Record<string, unknown>>).map(r => [r.catalogo_id as string, r]));
+      for (const row of rows) {
+        const r = byId.get(row.id);
+        if (!r) continue;
+        row.qty_on_hand = Number(r.qty_on_hand ?? row.qty_on_hand);
+        row.qty_reservado = Number(r.qty_reservado ?? 0);
+        row.qty_comprometido = Number(r.qty_comprometido ?? 0);
+        row.qty_quarentena = Number(r.qty_quarentena ?? 0);
+        row.qty_disponivel = Number(r.qty_disponivel ?? row.qty_on_hand);
+        row.controlado = Boolean(r.controlado);
+      }
+    }
+  }
   return { rows, total: count ?? rows.length, page, pageSize };
 }
 
@@ -1602,3 +1624,36 @@ export const getCustomerNextShipment = cache(
 );
 
 
+
+export type CatalogAlertRow = {
+  tipo: string; codigo: string | null; nome: string | null; cliente: string | null;
+  detalhe: string; vence_em: string | null; created_at: string;
+};
+export type CatalogMovementRow = {
+  id: number; tipo: string; codigo: string | null; nome: string | null;
+  de_estado: string | null; para_estado: string | null; actor: string | null;
+  detalhe: Record<string, unknown>; created_at: string;
+};
+/** Alertas do estoque do catálogo (quarentena vencendo, estorno postado...).
+ *  Sem a migração da quarentena, devolve vazio e a tela segue normal. */
+export async function listCatalogAlerts(): Promise<CatalogAlertRow[]> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("catalogo_alertas_estoque");
+  if (error || !Array.isArray(data)) return [];
+  return data as CatalogAlertRow[];
+}
+/** Últimas movimentações do catálogo (histórico imutável da quarentena). */
+export async function listCatalogMovements(limit = 50): Promise<CatalogMovementRow[]> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.from("catalogo_movimentacoes")
+    .select("id,tipo,de_estado,para_estado,actor,detalhe,created_at,item:catalogo_figurinhas(codigo,nome)")
+    .order("created_at", { ascending: false }).limit(limit);
+  if (error) return [];
+  return ((data ?? []) as unknown as Array<Record<string, unknown>>).map(r => {
+    const item = Array.isArray(r.item) ? r.item[0] : r.item as Record<string, unknown> | null;
+    return { id: Number(r.id), tipo: String(r.tipo), codigo: (item?.codigo as string) ?? null,
+      nome: (item?.nome as string) ?? null, de_estado: (r.de_estado as string) ?? null,
+      para_estado: (r.para_estado as string) ?? null, actor: (r.actor as string) ?? null,
+      detalhe: (r.detalhe as Record<string, unknown>) ?? {}, created_at: String(r.created_at) };
+  });
+}

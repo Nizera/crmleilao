@@ -504,6 +504,18 @@ export async function recoverCancelledLotsAction(ids: string[]): Promise<ActionR
     if (!parsed.success) return failure("Selecione de 1 a 200 lotes diferentes.");
     const { data, error } = await (await createClient()).rpc("recover_cancelled_lots_batch", { p_ids: parsed.data });
     if (error?.code === "PGRST202") return failure("A recuperação em lote precisa da atualização do banco. Nenhum lote foi alterado.");
+    if (error && /quarentena de 48h/.test(error.message)) {
+      // Pagamento tardio sem unidade: registra alerta para o SAC decidir
+      // devolução ou crédito (a programação nova tem prioridade).
+      const supabase = await createClient();
+      for (const id of parsed.data) {
+        await supabase.rpc("catalogo_registrar_alerta", {
+          p_tipo: "pagamento_tardio_sem_unidade", p_catalogo_id: null,
+          p_crm_lot_id: id, p_customer_id: null, p_detalhe: error.message,
+        });
+      }
+      return failure(error.message);
+    }
     if (error) return failure(error.code === "P0001" ? error.message : "Não foi possível recuperar os lotes. Atualize e tente novamente.");
     updateTag("dashboard");
     revalidatePath("/admin/lotes"); revalidatePath("/admin/cobrancas"); revalidatePath("/admin/relatorios"); revalidatePath("/painel", "layout");

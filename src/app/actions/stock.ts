@@ -83,9 +83,28 @@ export async function adjustCatalogStock(formData: FormData): Promise<ActionResu
     const delta = Number(parsed.data.qty);
     if (delta === 0) return failure("Quantidade não pode ser zero.");
     const supabase = await createClient();
+    // Ajuste com trava e histórico (quarentena 48h): a RPC confere o
+    // ocupado (reserva + aguardando pagamento + quarentena) e grava a
+    // movimentação. Sem a migração, cai no caminho antigo.
+    const { data: ajustado, error: ajusteError } = await supabase.rpc("catalogo_ajustar_estoque", {
+      p_catalogo_id: parsed.data.catalogo_id, p_delta: delta,
+      p_motivo: null, p_actor: profile.name ?? profile.role,
+    });
+    if (!ajusteError) {
+      revalidatePath("/admin/estoque");
+      return { ok: true, data: { qty_on_hand: Number(ajustado) } };
+    }
+    if (ajusteError.code !== "PGRST202") return failure(ajusteError.message);
     const { data: current } = await supabase.from("catalogo_estoque")
       .select("qty_on_hand").eq("catalogo_id", parsed.data.catalogo_id).maybeSingle();
     const next = Math.max(0, Number(current?.qty_on_hand ?? 0) + delta);
+    const { data: reservas } = await supabase
+      .rpc("catalogo_reservas", { p_ids: [parsed.data.catalogo_id] });
+    const reserva = Array.isArray(reservas) ? reservas[0] as { qty_reservado?: number; qty_comprometido?: number; qty_quarentena?: number; controlado?: boolean } | undefined : undefined;
+    const ocupado = Number(reserva?.qty_reservado ?? 0) + Number(reserva?.qty_comprometido ?? 0) + Number(reserva?.qty_quarentena ?? 0);
+    if (reserva?.controlado && next < ocupado) {
+      return failure(`Saldo não pode ficar abaixo do ocupado: ${ocupado} un. ocupada(s) (programação, aguardando pagamento ou quarentena de 48h).`);
+    }
     const { error } = await supabase.from("catalogo_estoque")
       .upsert({ catalogo_id: parsed.data.catalogo_id, qty_on_hand: next, updated_at: new Date().toISOString() });
     if (error) return failure(`Falha ao ajustar saldo: ${error.message}`);
