@@ -83,33 +83,20 @@ export async function adjustCatalogStock(formData: FormData): Promise<ActionResu
     const delta = Number(parsed.data.qty);
     if (delta === 0) return failure("Quantidade não pode ser zero.");
     const supabase = await createClient();
-    // Ajuste com trava e histórico (quarentena 48h): a RPC confere o
-    // ocupado (reserva + aguardando pagamento + quarentena) e grava a
-    // movimentação. Sem a migração, cai no caminho antigo.
+    // Ajuste só pela RPC com trava e histórico (quarentena 48h): ela confere
+    // o ocupado (reserva + aguardando pagamento + quarentena) e grava a
+    // movimentação. Sem a migração (PGRST202), falha fechada — nenhum
+    // upsert direto em catalogo_estoque, que furaria a trava e o histórico.
     const { data: ajustado, error: ajusteError } = await supabase.rpc("catalogo_ajustar_estoque", {
       p_catalogo_id: parsed.data.catalogo_id, p_delta: delta,
       p_motivo: null, p_actor: profile.name ?? profile.role,
     });
-    if (!ajusteError) {
-      revalidatePath("/admin/estoque");
-      return { ok: true, data: { qty_on_hand: Number(ajustado) } };
+    if (ajusteError?.code === "PGRST202") {
+      return failure("O ajuste de saldo precisa da atualização do banco (quarentena de 48h). Nenhum saldo foi alterado.");
     }
-    if (ajusteError.code !== "PGRST202") return failure(ajusteError.message);
-    const { data: current } = await supabase.from("catalogo_estoque")
-      .select("qty_on_hand").eq("catalogo_id", parsed.data.catalogo_id).maybeSingle();
-    const next = Math.max(0, Number(current?.qty_on_hand ?? 0) + delta);
-    const { data: reservas } = await supabase
-      .rpc("catalogo_reservas", { p_ids: [parsed.data.catalogo_id] });
-    const reserva = Array.isArray(reservas) ? reservas[0] as { qty_reservado?: number; qty_comprometido?: number; qty_quarentena?: number; controlado?: boolean } | undefined : undefined;
-    const ocupado = Number(reserva?.qty_reservado ?? 0) + Number(reserva?.qty_comprometido ?? 0) + Number(reserva?.qty_quarentena ?? 0);
-    if (reserva?.controlado && next < ocupado) {
-      return failure(`Saldo não pode ficar abaixo do ocupado: ${ocupado} un. ocupada(s) (programação, aguardando pagamento ou quarentena de 48h).`);
-    }
-    const { error } = await supabase.from("catalogo_estoque")
-      .upsert({ catalogo_id: parsed.data.catalogo_id, qty_on_hand: next, updated_at: new Date().toISOString() });
-    if (error) return failure(`Falha ao ajustar saldo: ${error.message}`);
+    if (ajusteError) return failure(ajusteError.message);
     revalidatePath("/admin/estoque");
-    return { ok: true, data: { qty_on_hand: next } };
+    return { ok: true, data: { qty_on_hand: Number(ajustado) } };
   } catch (error) {
     rethrowIfRedirect(error);
     return failure(error instanceof Error ? error.message : "Erro inesperado.");
@@ -274,6 +261,44 @@ export async function deleteCatalogItem(formData: FormData): Promise<ActionResul
     if (!deleted) return failure("Não foi possível excluir o item. Atualize a página e tente novamente.");
     revalidatePath("/admin/estoque");
     return { ok: true, data: { codigo: item.codigo as string, archived: false } };
+  } catch (error) {
+    rethrowIfRedirect(error);
+    return failure(error instanceof Error ? error.message : "Erro inesperado.");
+  }
+}
+
+/**
+ * Resolve um alerta gravado do estoque (pagamento tardio sem unidade,
+ * estorno postado...): marca `resolvido_at` e ele some da tela. Alertas
+ * derivados na leitura (quarentena vencendo) não têm id e não passam aqui.
+ * A tabela só aceita escrita do service role, por isso o cliente
+ * administrativo depois do requireAdmin (mesmo padrão de deleteCatalogItem).
+ */
+export async function resolveCatalogAlertAction(
+  formData: FormData,
+): Promise<ActionResult<{ id: number }>> {
+  try {
+    const { profile } = await requireAdmin();
+    if (profile.role === "viewer") return failure("Seu perfil é somente leitura.");
+    const id = Number(formData.get("alerta_id") ?? formData.get("id"));
+    if (!Number.isSafeInteger(id) || id <= 0) return failure("Alerta inválido.");
+    const { data, error } = await createAdminClient()
+      .from("catalogo_alertas")
+      .update({ resolvido_at: new Date().toISOString() })
+      .eq("id", id)
+      .is("resolvido_at", null)
+      .select("id")
+      .maybeSingle();
+    if (error) {
+      return failure(
+        error.code === "PGRST205" || error.code === "42P01"
+          ? "Resolver alertas precisa da atualização do banco (quarentena de 48h). Nenhum alerta foi alterado."
+          : `Falha ao resolver alerta: ${error.message}`,
+      );
+    }
+    if (!data) return failure("Alerta não encontrado ou já resolvido. Atualize a página.");
+    revalidatePath("/admin/estoque");
+    return { ok: true, data: { id: Number(data.id) } };
   } catch (error) {
     rethrowIfRedirect(error);
     return failure(error instanceof Error ? error.message : "Erro inesperado.");

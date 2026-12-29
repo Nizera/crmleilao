@@ -121,6 +121,66 @@ drop policy if exists catalogo_alertas_admin_read on public.catalogo_alertas;
 create policy catalogo_alertas_admin_read on public.catalogo_alertas
   for select to authenticated using (public.is_admin());
 
+-- Histórico/etiquetas/alertas: TRUNCATE nunca pela API (nem authenticated),
+-- e o histórico é imutável também contra truncate de service_role.
+revoke truncate on public.catalogo_etiquetas, public.catalogo_movimentacoes,
+  public.catalogo_alertas, public.catalogo_estoque
+  from public, anon, authenticated;
+create or replace function public.catalogo_truncate_bloqueado()
+returns trigger language plpgsql set search_path='' as $$
+begin raise exception 'Tabelas do estoque (etiquetas, histórico e alertas) não podem ser truncadas.'; end $$;
+drop trigger if exists catalogo_movimentacoes_sem_truncate on public.catalogo_movimentacoes;
+create trigger catalogo_movimentacoes_sem_truncate
+ before truncate on public.catalogo_movimentacoes
+ for each statement execute function public.catalogo_truncate_bloqueado();
+drop trigger if exists catalogo_etiquetas_sem_truncate on public.catalogo_etiquetas;
+create trigger catalogo_etiquetas_sem_truncate
+ before truncate on public.catalogo_etiquetas
+ for each statement execute function public.catalogo_truncate_bloqueado();
+drop trigger if exists catalogo_alertas_sem_truncate on public.catalogo_alertas;
+create trigger catalogo_alertas_sem_truncate
+ before truncate on public.catalogo_alertas
+ for each statement execute function public.catalogo_truncate_bloqueado();
+
+-- Saldo só muda por RPC/trigger (ajuste manual auditado, baixa, estorno):
+-- escrita direta na tabela pela API fica revogada.
+revoke insert, update, delete on public.catalogo_estoque
+  from public, anon, authenticated;
+
+-- ---------------------------------------------------------------------------
+-- Identidade do chamador. current_user dentro de SECURITY DEFINER é o dono
+-- da função, não quem chamou: a permissão se decide por auth.uid() (claim
+-- do JWT). auth.uid() nulo = service_role/worker (sem JWT de usuário).
+-- ---------------------------------------------------------------------------
+create or replace function public.catalogo_auth_uid()
+returns uuid language plpgsql stable security definer set search_path='' as $$
+begin
+ return auth.uid();
+exception when invalid_schema_name or undefined_function then
+ return null; -- ambiente de teste sem schema auth: trata como service
+end $$;
+revoke all on function public.catalogo_auth_uid() from public, anon, authenticated;
+
+-- Autor gravado no histórico: com usuário logado, deriva de admin_profiles
+-- pelo auth.uid() (p_actor/GUC app.actor são forjáveis e são ignorados);
+-- só sem auth (service/worker) o fallback informado é aceito.
+create or replace function public.catalogo_actor(p_fallback text default null)
+returns text language plpgsql stable security definer set search_path='' as $$
+declare v_uid uuid := public.catalogo_auth_uid(); v_nome text;
+begin
+ if v_uid is not null then
+  begin
+   select coalesce(nullif(name,''), id::text) into v_nome
+   from public.admin_profiles where id=v_uid;
+  exception when undefined_table then v_nome := null;
+  end;
+  return coalesce(v_nome, v_uid::text);
+ end if;
+ return coalesce(nullif(p_fallback,''),
+   nullif(current_setting('app.actor', true),''), session_user);
+end $$;
+revoke all on function public.catalogo_actor(text) from public, anon, authenticated;
+
 -- ---------------------------------------------------------------------------
 -- Contagens. Quarentena vencida não ocupa (leitura pelo relógio, sem
 -- depender de varredura); a varredura só formaliza estado e histórico.
@@ -147,8 +207,10 @@ returns table(catalogo_id uuid, qty_on_hand integer, qty_reservado integer,
               qty_disponivel integer, controlado boolean)
 language plpgsql stable security definer set search_path='' as $$
 begin
- if current_user='authenticated' and not public.is_admin() then
-  raise exception 'Sem acesso ao estoque.';
+ if public.catalogo_auth_uid() is not null then
+  if not public.is_admin() then
+   raise exception 'Sem acesso ao estoque.' using errcode='42501';
+  end if;
  end if;
  return query
   select c.id, coalesce(e.qty_on_hand,0), public.catalogo_reservado(c.id),
@@ -168,13 +230,16 @@ grant execute on function public.catalogo_reservas(uuid[]) to authenticated, ser
 
 create or replace function public.catalogo_registrar_movimento(
   p_etiqueta public.catalogo_etiquetas, p_tipo text, p_de text, p_detalhe jsonb default '{}'::jsonb)
-returns void language sql security definer set search_path='' as $$
+returns void language plpgsql security definer set search_path='' as $$
+begin
  insert into public.catalogo_movimentacoes(catalogo_id, etiqueta_id, tipo, de_estado,
    para_estado, program_lot_id, crm_lot_id, customer_id, actor, detalhe)
  values (p_etiqueta.catalogo_id, p_etiqueta.id, p_tipo, p_de, p_etiqueta.estado,
    p_etiqueta.program_lot_id, p_etiqueta.crm_lot_id, p_etiqueta.customer_id,
-   coalesce(nullif(current_setting('app.actor', true),''), session_user), coalesce(p_detalhe,'{}'::jsonb))
-$$;
+   -- Com auth presente o autor é o admin_profiles do auth.uid(); o GUC
+   -- app.actor (forjável via set_config) só vale sem auth (worker).
+   public.catalogo_actor(null), coalesce(p_detalhe,'{}'::jsonb));
+end $$;
 revoke all on function public.catalogo_registrar_movimento(public.catalogo_etiquetas,text,text,jsonb)
   from public, anon, authenticated;
 
@@ -205,8 +270,10 @@ returns table(tipo text, catalogo_id uuid, codigo text, nome text,
               detalhe text, vence_em timestamptz, created_at timestamptz)
 language plpgsql stable security definer set search_path='' as $$
 begin
- if current_user='authenticated' and not public.is_admin() then
-  raise exception 'Sem acesso ao estoque.';
+ if public.catalogo_auth_uid() is not null then
+  if not public.is_admin() then
+   raise exception 'Sem acesso ao estoque.' using errcode='42501';
+  end if;
  end if;
  return query
   select a.tipo, a.catalogo_id, c.codigo, c.nome, a.crm_lot_id, a.customer_id,
@@ -225,6 +292,18 @@ begin
   left join public.customers cu on cu.id=e.customer_id
   where e.estado='quarentena' and e.quarentena_ate > now()
     and e.quarentena_ate <= now() + interval '24 hours'
+  union all
+  -- Etiqueta comprometida órfã: arremate sem lote do cliente amarrado há
+  -- mais de 1h (vínculo tardio falhou): unidade ocupada sem dono visível.
+  select 'etiqueta_orfa', e.catalogo_id, c.codigo, c.nome, e.crm_lot_id,
+         e.customer_id, cu.name,
+         'Etiqueta comprometida sem lote do cliente amarrado há mais de 1h: conferir o vínculo do arremate antes de prometer ou reprogramar a unidade.',
+         null::timestamptz, e.created_at
+  from public.catalogo_etiquetas e
+  join public.catalogo_figurinhas c on c.id=e.catalogo_id
+  left join public.customers cu on cu.id=e.customer_id
+  where e.estado='comprometida' and e.crm_lot_id is null
+    and e.created_at < now() - interval '1 hour'
   order by created_at desc;
 end $$;
 revoke all on function public.catalogo_alertas_estoque() from public, anon;
@@ -235,8 +314,10 @@ create or replace function public.catalogo_registrar_alerta(
 returns bigint language plpgsql security definer set search_path='' as $$
 declare v_id bigint;
 begin
- if current_user='authenticated' and not public.is_admin() then
-  raise exception 'Sem acesso ao estoque.';
+ if public.catalogo_auth_uid() is not null then
+  if not public.has_staff_write() then
+   raise exception 'Sem acesso ao estoque.' using errcode='42501';
+  end if;
  end if;
  -- Um alerta aberto por tipo+lote: repetir a tentativa não duplica.
  select id into v_id from public.catalogo_alertas
@@ -252,6 +333,24 @@ revoke all on function public.catalogo_registrar_alerta(text,uuid,uuid,uuid,text
 grant execute on function public.catalogo_registrar_alerta(text,uuid,uuid,uuid,text)
   to authenticated, service_role;
 
+-- Resolver alerta da tela de Estoque (escrita: owner/staff). A expiração de
+-- quarentena já existe acima (catalogo_expirar_quarentenas, service_role).
+create or replace function public.catalogo_resolver_alerta(p_id bigint)
+returns boolean language plpgsql security definer set search_path='' as $$
+begin
+ if public.catalogo_auth_uid() is not null then
+  if not public.has_staff_write() then
+   raise exception 'Sem acesso ao estoque.' using errcode='42501';
+  end if;
+ end if;
+ update public.catalogo_alertas set resolvido_at=now()
+  where id=p_id and resolvido_at is null;
+ return found;
+end $$;
+revoke all on function public.catalogo_resolver_alerta(bigint) from public, anon;
+grant execute on function public.catalogo_resolver_alerta(bigint)
+  to authenticated, service_role;
+
 -- ---------------------------------------------------------------------------
 -- Lote da programação: valida contra o OCUPADO (reserva + comprometido +
 -- quarentena) e, no arremate, cria a etiqueta comprometida SEM baixar.
@@ -264,7 +363,12 @@ declare
  e public.catalogo_etiquetas%rowtype; i integer;
  v_ativo boolean := new.execution_status in
    ('scheduled','opening','open','closing','review','interrupted');
- v_arrematou boolean := new.execution_status='closed' and new.leader_cents is not null;
+ -- Só a TRANSIÇÃO para encerrado com líder cria/reativa etiqueta:
+ -- re-sync de lote já encerrado (closed->closed, mesmo líder) não pode
+ -- ressuscitar etiqueta liberada/paga nem duplicar comprometida.
+ v_arrematou boolean := new.execution_status='closed' and new.leader_cents is not null
+   and (tg_op='INSERT' or old.execution_status<>'closed' or old.leader_cents is null);
+ v_crm_status text;
 begin
  if coalesce(cardinality(new.catalogo_ids),0)=0 then return new; end if;
  select status into v_status from public.auction_programs where id=new.program_id;
@@ -278,9 +382,15 @@ begin
   where catalogo_id=any(new.catalogo_ids) order by catalogo_id for update;
 
  if v_arrematou then
-  -- Etiqueta comprometida por unidade de item controlado. Idempotente:
-  -- sincronizar o mesmo encerramento duas vezes não duplica.
-  select customer_id into v_customer from public.lots where id=new.crm_lot_id;
+  -- Lote do cliente já cancelado/pago/postado/entregue: o desfecho já
+  -- aconteceu (quarentena/baixa pela trigger de lots, ou vínculo tardio
+  -- reconcilia); não criar nem reativar etiqueta comprometida aqui.
+  select customer_id, status::text into v_customer, v_crm_status
+    from public.lots where id=new.crm_lot_id;
+  if v_crm_status in ('cancelled','paid','shipped','delivered') then
+   return new;
+  end if;
+  -- Etiqueta comprometida por unidade de item controlado.
   for ref in select x as id, count(*)::integer as n
              from unnest(new.catalogo_ids) x group by x loop
    select controlado into v_controlado from public.catalogo_estoque where catalogo_id=ref.id;
@@ -304,9 +414,12 @@ begin
   return new;
  end if;
 
- -- Encerrado SEM arrematante: libera etiqueta que porventura exista e a
- -- reserva derivada já deixou de contar. Sem quarentena: ninguém tinha direito.
- if new.execution_status='closed' and new.leader_cents is null then
+ -- Encerrado SEM arrematante (só na transição): libera etiqueta que
+ -- porventura exista e a reserva derivada já deixou de contar. Sem
+ -- quarentena: ninguém tinha direito. Re-sync closed->closed não mexe.
+ if new.execution_status='closed' and new.leader_cents is null
+    and (tg_op='INSERT' or old.execution_status<>'closed'
+         or old.leader_cents is not null) then
   for e in select * from public.catalogo_etiquetas
            where program_lot_id=new.id and estado='comprometida' for update loop
    update public.catalogo_etiquetas set estado='liberada', updated_at=now(),
@@ -340,19 +453,101 @@ begin
  return new;
 end $$;
 
--- Sincronização tardia do lote do cliente: amarra etiqueta -> lote/cliente.
+-- Sincronização tardia do lote do cliente: amarrar/trocar crm_lot_id move
+-- as etiquetas do lote da programação e RECONCILIA com o status atual do
+-- lote do cliente (o desfecho pode ter acontecido antes do vínculo):
+-- pago/postado/entregue baixa, cancelado entra em quarentena contada do
+-- cancelamento (payment_expired_at/updated_at + 48h), aguardando fica
+-- comprometida. Cliente é sobrescrito pelo do lote novo.
 create or replace function public.auction_program_lot_etiqueta_vinculo()
 returns trigger language plpgsql security definer set search_path='' as $$
-declare v_customer uuid;
+declare
+ e public.catalogo_etiquetas%rowtype; v_de text; v_qty integer; v_n integer := 0;
+ v_lot public.lots%rowtype;
 begin
- if new.crm_lot_id is null or new.crm_lot_id is not distinct from old.crm_lot_id then
+ if new.crm_lot_id is not distinct from old.crm_lot_id then return new; end if;
+ if new.crm_lot_id is null then
+  -- Desvinculou: etiqueta comprometida/quarentena fica órfã (alerta
+  -- derivado em catalogo_alertas_estoque após 1h), sem dono antigo.
+  for e in select * from public.catalogo_etiquetas
+           where program_lot_id=new.id
+             and estado in ('comprometida','quarentena')
+           order by catalogo_id, slot for update loop
+   v_de := e.estado;
+   update public.catalogo_etiquetas
+      set crm_lot_id=null, customer_id=null, updated_at=now(),
+          motivo='vínculo com lote do cliente removido'
+    where id=e.id returning * into e;
+   perform public.catalogo_registrar_movimento(e,'desvinculada',v_de,
+     jsonb_build_object('crm_lot_id_anterior', old.crm_lot_id));
+  end loop;
   return new;
  end if;
- select customer_id into v_customer from public.lots where id=new.crm_lot_id;
- update public.catalogo_etiquetas
-    set crm_lot_id=new.crm_lot_id, customer_id=coalesce(customer_id,v_customer),
-        updated_at=now()
-  where program_lot_id=new.id and crm_lot_id is null;
+ select * into v_lot from public.lots where id=new.crm_lot_id;
+ if not found then return new; end if;
+ perform 1 from public.catalogo_estoque s
+  where s.catalogo_id in (select catalogo_id from public.catalogo_etiquetas
+                          where program_lot_id=new.id)
+  order by s.catalogo_id for update;
+ for e in select * from public.catalogo_etiquetas
+          where program_lot_id=new.id
+            and estado in ('comprometida','quarentena','liberada')
+          order by catalogo_id, slot for update loop
+  v_de := e.estado; v_n := v_n + 1;
+  if v_lot.status::text in ('paid','shipped','delivered') then
+   -- Baixa definitiva, sem greatest silencioso: saldo zero é
+   -- inconsistência e recusa o vínculo inteiro com mensagem clara.
+   perform set_config('app.consumindo_reserva','1',true);
+   update public.catalogo_estoque
+      set qty_on_hand=qty_on_hand-1, updated_at=now()
+    where catalogo_id=e.catalogo_id and qty_on_hand>0
+    returning qty_on_hand into v_qty;
+   perform set_config('app.consumindo_reserva','',true);
+   if not found then
+    raise exception 'Vínculo tardio recusado: lote já pago, mas o saldo do item está zerado e não dá para baixar a unidade. Confira o saldo no Estoque (ajuste manual) antes de amarrar este lote.'
+      using detail=jsonb_build_object('crm_lot_id', new.crm_lot_id,
+        'catalogo_id', e.catalogo_id, 'program_lot_id', new.id)::text;
+   end if;
+   update public.catalogo_etiquetas
+      set estado='paga', crm_lot_id=new.crm_lot_id,
+          customer_id=v_lot.customer_id, quarentena_ate=null,
+          updated_at=now(), motivo='vínculo tardio: lote já pago, baixa definitiva'
+    where id=e.id returning * into e;
+   perform public.catalogo_registrar_movimento(e,'baixa_vinculo_tardio',v_de,
+     jsonb_build_object('crm_lot_id_anterior', old.crm_lot_id,
+       'lot_status', v_lot.status::text));
+  elsif v_lot.status::text='cancelled' then
+   update public.catalogo_etiquetas
+      set estado='quarentena', crm_lot_id=new.crm_lot_id,
+          customer_id=v_lot.customer_id,
+          quarentena_ate=coalesce(v_lot.payment_expired_at, v_lot.updated_at)
+            + interval '48 hours',
+          updated_at=now(),
+          motivo='vínculo tardio: lote já cancelado, quarentena de 48h do cancelamento'
+    where id=e.id returning * into e;
+   perform public.catalogo_registrar_movimento(e,'quarentena_vinculo_tardio',v_de,
+     jsonb_build_object('crm_lot_id_anterior', old.crm_lot_id,
+       'quarentena_ate', e.quarentena_ate));
+  else
+   update public.catalogo_etiquetas
+      set estado='comprometida', crm_lot_id=new.crm_lot_id,
+          customer_id=v_lot.customer_id, quarentena_ate=null,
+          updated_at=now(), motivo='vínculo tardio: aguardando pagamento'
+    where id=e.id returning * into e;
+   perform public.catalogo_registrar_movimento(e,'vinculada',v_de,
+     jsonb_build_object('crm_lot_id_anterior', old.crm_lot_id));
+  end if;
+ end loop;
+ -- Encerrado com arrematante, item controlado e nenhuma etiqueta para
+ -- mover (ex.: etiqueta já paga em outro lote): SAC precisa saber.
+ if v_n=0 and new.execution_status='closed' and new.leader_cents is not null
+    and exists (select 1 from unnest(coalesce(new.catalogo_ids,'{}'::uuid[])) x
+                join public.catalogo_estoque s on s.catalogo_id=x and s.controlado)
+ then
+  perform public.catalogo_registrar_alerta('vinculo_sem_etiqueta', null,
+    new.crm_lot_id, v_lot.customer_id,
+    'Vínculo tardio sem etiqueta para mover: lote da programação encerrado com arrematante e item controlado, mas nenhuma etiqueta comprometida/quarentena/liberada existia. Conferir saldo e baixa manualmente.');
+ end if;
  return new;
 end $$;
 drop trigger if exists auction_program_lots_etiqueta_vinculo on public.auction_program_lots;
@@ -395,9 +590,18 @@ begin
      where id=e.id returning * into e;
    perform set_config('app.consumindo_reserva','1',true);
    update public.catalogo_estoque
-      set qty_on_hand=greatest(0,qty_on_hand-1), updated_at=now()
-    where catalogo_id=e.catalogo_id;
+      set qty_on_hand=qty_on_hand-1, updated_at=now()
+    where catalogo_id=e.catalogo_id and qty_on_hand>0;
    perform set_config('app.consumindo_reserva','',true);
+   if not found then
+    -- Saldo zerado com etiqueta viva é inconsistência: recusar a
+    -- transação inteira (pagamento não confirma) em vez de baixar
+    -- silenciosamente com greatest(0,...). Alerta gravado aqui seria
+    -- desfeito pelo rollback; o detail JSON carrega os ids p/ o SAC/log.
+    raise exception 'Pagamento não confirmado: o saldo do item está zerado e não dá para baixar a unidade deste lote. Confira o saldo no Estoque (ajuste manual com motivo) e confirme o pagamento novamente; não prometa o item ao cliente antes disso.'
+      using detail=jsonb_build_object('crm_lot_id', new.id,
+        'catalogo_id', e.catalogo_id, 'etiqueta_id', e.id)::text;
+   end if;
    perform public.catalogo_registrar_movimento(e,'baixa_pagamento',
      case when old.status='cancelled' then 'quarentena' else 'comprometida' end);
   end loop;
@@ -497,7 +701,11 @@ begin
  perform public.catalogo_expirar_quarentenas();
  if exists (select 1 from public.catalogo_etiquetas
             where crm_lot_id=p_crm_lot and estado='paga') then
-  raise exception 'Não dá para recuperar este lote: a unidade já saiu do estoque (pagamento/estorno de caixa postada). Confira com o SAC antes de prometer o item.';
+  raise exception 'Não dá para recuperar este lote: a unidade já saiu do estoque (pagamento/estorno de caixa postada). Confira com o SAC antes de prometer o item.'
+    using detail=jsonb_build_object('crm_lot_id', p_crm_lot,
+      'catalogo_ids', (select jsonb_agg(distinct catalogo_id)
+                       from public.catalogo_etiquetas
+                       where crm_lot_id=p_crm_lot and estado='paga'))::text;
  end if;
  for ref in select catalogo_id, count(*)::integer as n
             from public.catalogo_etiquetas
@@ -518,7 +726,12 @@ begin
    v_ocupado := public.catalogo_ocupado(ref.catalogo_id);
    if coalesce(v_qty,0) - v_ocupado < v_faltam then
     raise exception 'Não dá para recuperar este lote: a quarentena de 48h do item % — % venceu e a unidade já foi reprogramada ou arrematada por outro cliente. A programação nova tem prioridade; o pagamento tardio deve virar devolução ou crédito (decisão do SAC).',
-      v_codigo, v_nome;
+      v_codigo, v_nome
+      using detail=jsonb_build_object('crm_lot_id', p_crm_lot,
+        'catalogo_id', ref.catalogo_id, 'codigo', v_codigo,
+        'faltam', v_faltam, 'saldo', coalesce(v_qty,0),
+        'ocupado', v_ocupado,
+        'disponivel', coalesce(v_qty,0)-v_ocupado)::text;
    end if;
    -- Unidade livre: reativa as etiquetas vencidas como quarentena dele
    -- (o chamador converte para comprometida/paga em seguida).
@@ -545,36 +758,54 @@ returns trigger language plpgsql security definer set search_path='' as $$
 declare v_ocupado integer;
 begin
  if new.qty_on_hand>0 then new.controlado:=true; end if;
- if tg_op='UPDATE' and old.controlado and new.qty_on_hand<old.qty_on_hand
-    and coalesce(current_setting('app.consumindo_reserva',true),'')<>'1' then
+ -- Recusa saldo abaixo do ocupado ao reduzir, ao NASCER controlado e ao
+ -- VIRAR controlado (false->true): sem isso, ligar o controle com saldo
+ -- menor que o já ocupado criava disponível negativo silencioso.
+ if new.controlado
+    and coalesce(current_setting('app.consumindo_reserva',true),'')<>'1'
+    and (tg_op='INSERT' or not old.controlado
+         or new.qty_on_hand<old.qty_on_hand) then
   v_ocupado:=public.catalogo_ocupado(new.catalogo_id);
   if new.qty_on_hand<v_ocupado then
-   raise exception 'Saldo não pode ficar abaixo do ocupado: % un. ocupada(s) (programação, aguardando pagamento ou quarentena de 48h). Libere o lote/programação ou aguarde a quarentena antes de reduzir.',
+   raise exception 'Saldo não pode ficar abaixo do ocupado: % un. ocupada(s) (programação, aguardando pagamento ou quarentena de 48h). Libere o lote/programação ou aguarde a quarentena antes de reduzir ou de tornar o item controlado.',
      v_ocupado;
   end if;
  end if;
  return new;
 end $$;
+drop trigger if exists catalogo_estoque_reserva_guard on public.catalogo_estoque;
+create trigger catalogo_estoque_reserva_guard
+ before insert or update of qty_on_hand, controlado on public.catalogo_estoque
+ for each row execute function public.catalogo_estoque_reserva_guard();
 
 create or replace function public.catalogo_ajustar_estoque(
   p_catalogo_id uuid, p_delta integer, p_motivo text default null, p_actor text default null)
 returns integer language plpgsql security definer set search_path='' as $$
 declare v_novo integer; v_antigo integer;
 begin
- if current_user='authenticated' and not public.is_admin() then
-  raise exception 'Sem acesso ao estoque.';
+ if public.catalogo_auth_uid() is not null then
+  if not public.has_staff_write() then
+   raise exception 'Sem acesso ao estoque.' using errcode='42501';
+  end if;
  end if;
  if p_delta is null or p_delta=0 then raise exception 'Informe um ajuste diferente de zero.'; end if;
  insert into public.catalogo_estoque(catalogo_id) values (p_catalogo_id)
   on conflict (catalogo_id) do nothing;
  select qty_on_hand into v_antigo from public.catalogo_estoque
   where catalogo_id=p_catalogo_id for update;
- v_novo := greatest(0, v_antigo + p_delta);
+ -- Delta além do saldo recusa inteiro, sem truncar para zero: truncar
+ -- escondia erro de contagem e gravava delta diferente do aplicado.
+ v_novo := v_antigo + p_delta;
+ if v_novo < 0 then
+  raise exception 'Ajuste recusado: saldo de % un. com delta de % ficaria negativo. Confira a contagem e ajuste no máximo -% un.',
+    v_antigo, p_delta, v_antigo;
+ end if;
  update public.catalogo_estoque set qty_on_hand=v_novo, updated_at=now()
   where catalogo_id=p_catalogo_id;
  insert into public.catalogo_movimentacoes(catalogo_id, tipo, actor, detalhe)
  values (p_catalogo_id, 'ajuste_manual',
-   coalesce(nullif(p_actor,''), nullif(current_setting('app.actor',true),''), session_user),
+   -- Autor derivado do auth.uid()/admin_profiles; p_actor só sem auth.
+   public.catalogo_actor(p_actor),
    jsonb_build_object('de', v_antigo, 'para', v_novo, 'delta', p_delta,
      'motivo', coalesce(nullif(p_motivo,''), 'ajuste manual na tela de Estoque')));
  return v_novo;
@@ -634,6 +865,13 @@ end $$;
 
 -- save_auction_program idêntica à 20261227130000, exceto preservar
 -- referências duplicadas (dupla do mesmo item reserva 2 unidades).
+-- CONFLITO CONHECIDO (conferido em 2026-12-29): a PR91 (estoque avulsas /
+-- programação reserva saldo) NÃO está na main (último merge: #104) e
+-- também redefine save_auction_program. Esta migration NÃO inventa o
+-- merge da PR91: quem mergear por último (PR91 ou esta PR105) precisa
+-- reaplicar na função vencedora as duas mudanças — preservar duplicadas
+-- de catalogo_ids (daqui, sem distinct) e as da PR91 — senão a última
+-- migration a rodar sobrescreve a outra silenciosamente.
 CREATE OR REPLACE FUNCTION public.save_auction_program(p_id uuid, p_revision integer, p_header jsonb, p_lots jsonb, p_publish boolean, p_actor text)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -743,16 +981,29 @@ end $function$
 -- etiqueta: nada fica ocupado por lote que não existe mais.
 create or replace function public.lots_etiqueta_exclusao()
 returns trigger language plpgsql security definer set search_path='' as $$
-declare e public.catalogo_etiquetas%rowtype;
+declare e public.catalogo_etiquetas%rowtype; v_de text;
 begin
+ -- Etiquetas primeiro: anular auction_program_lots.crm_lot_id dispara a
+ -- trigger de vínculo, que desvincularia a etiqueta ainda comprometida
+ -- (órfã ocupando) antes de ela ser liberada aqui.
  for e in select * from public.catalogo_etiquetas
           where crm_lot_id=old.id and estado in ('comprometida','quarentena')
           for update loop
+  v_de := e.estado;
   update public.catalogo_etiquetas set estado='liberada', quarentena_ate=null,
-    crm_lot_id=null, updated_at=now(), motivo='lote do cliente excluído'
+    crm_lot_id=null, customer_id=null, updated_at=now(),
+    motivo='lote do cliente excluído'
     where id=e.id returning * into e;
-  perform public.catalogo_registrar_movimento(e,'liberada_exclusao_lote',null);
+  -- Histórico guarda lote/cliente excluídos e o estado real de origem.
+  e.crm_lot_id := old.id; e.customer_id := old.customer_id;
+  perform public.catalogo_registrar_movimento(e,'liberada_exclusao_lote',v_de);
  end loop;
+ -- Nada aponta para lote excluído: desvincula a programação e resolve os
+ -- alertas abertos dele (senão ficam órfãos na tela para sempre).
+ update public.auction_program_lots set crm_lot_id=null
+  where crm_lot_id=old.id;
+ update public.catalogo_alertas set resolvido_at=now()
+  where crm_lot_id=old.id and resolvido_at is null;
  return old;
 end $$;
 drop trigger if exists lots_etiqueta_exclusao on public.lots;
@@ -760,16 +1011,60 @@ create trigger lots_etiqueta_exclusao
  before delete on public.lots
  for each row execute function public.lots_etiqueta_exclusao();
 
+-- Troca de cliente do lote: etiqueta comprometida/quarentena acompanha o
+-- cliente novo (com movimento); etiqueta já paga não se move sozinha —
+-- gera alerta para o SAC conferir (baixa já saiu em nome do antigo).
+create or replace function public.lots_etiqueta_cliente()
+returns trigger language plpgsql security definer set search_path='' as $$
+declare e public.catalogo_etiquetas%rowtype;
+begin
+ if new.customer_id is not distinct from old.customer_id then return new; end if;
+ for e in select * from public.catalogo_etiquetas
+          where crm_lot_id=new.id
+            and estado in ('comprometida','quarentena','paga')
+          order by catalogo_id, slot for update loop
+  if e.estado='paga' then
+   perform public.catalogo_registrar_alerta('troca_cliente_lote_pago',
+     e.catalogo_id, new.id, new.customer_id,
+     'Cliente do lote trocado depois do pagamento: a etiqueta já baixada continua em nome do cliente anterior. Conferir com o SAC antes de postar ou prometer a unidade.');
+  else
+   update public.catalogo_etiquetas
+      set customer_id=new.customer_id, updated_at=now()
+    where id=e.id returning * into e;
+   perform public.catalogo_registrar_movimento(e,'troca_cliente',e.estado,
+     jsonb_build_object('customer_id_anterior', old.customer_id,
+       'customer_id_novo', new.customer_id));
+  end if;
+ end loop;
+ return new;
+end $$;
+drop trigger if exists lots_etiqueta_cliente on public.lots;
+create trigger lots_etiqueta_cliente
+ after update of customer_id on public.lots
+ for each row execute function public.lots_etiqueta_cliente();
+
 -- Mensagem de cancelamento avisa a data limite de recuperação (48h).
 -- Idêntica à 0088, exceto o texto da notificação.
 create or replace function public.expire_unpaid_auction_lot(p_lot uuid) returns boolean language plpgsql security definer set search_path='' as $$
-declare l public.lots%rowtype;
+declare l public.lots%rowtype; v_quarentena_ate timestamptz; v_body text;
 begin
  select * into l from public.lots where id=p_lot for update;
  if not found or l.status<>'pending_payment' or l.arremate_value<=0 or l.payment_due_at is null or l.payment_due_at>now() or l.paid_at is not null or l.charge_id is not null then return false;end if;
  if l.moved_at is not null or exists(select 1 from public.lot_items where lot_id=l.id and applied) or exists(select 1 from public.shipment_lots sl join public.shipments s on s.id=sl.shipment_id where sl.lot_id=l.id and s.status<>'cancelled') then return false;end if;
  update public.lots set status='cancelled',payment_expired_at=now(),updated_at=now() where id=l.id;
- insert into public.customer_notifications(customer_id,kind,title,body,href,dedupe_key) values(l.customer_id,'lot_payment_expired','Lote cancelado por prazo encerrado','O prazo de '||l.payment_term_hours||'h do lote '||l.code||' terminou sem pagamento confirmado. O arremate foi cancelado. Você ainda pode recuperar este lote pagando até '||to_char((now()+interval '48 hours') at time zone 'America/Sao_Paulo','DD/MM HH24:MI')||'; depois desse prazo a unidade volta para o estoque e pode ser leiloada para outro cliente.','/painel','auction_expired:'||l.id::text||':'||l.payment_due_at::text) on conflict do nothing;
+ -- Prazo de recuperação só é prometido se houver etiqueta em quarentena,
+ -- e vale o MAIOR quarentena_ate dela (não now()+48h genérico). Sem
+ -- etiqueta (item sem controle), nada de promessa de unidade guardada.
+ select max(quarentena_ate) into v_quarentena_ate
+   from public.catalogo_etiquetas
+  where crm_lot_id=l.id and estado='quarentena';
+ v_body := 'O prazo de '||l.payment_term_hours||'h do lote '||l.code||' terminou sem pagamento confirmado. O arremate foi cancelado.';
+ if v_quarentena_ate is not null then
+  v_body := v_body||' Sua unidade fica guardada em quarentena até '||to_char(v_quarentena_ate at time zone 'America/Sao_Paulo','DD/MM HH24:MI')||': para recuperar o lote, fale com o SAC para reabrir o Pix e pague até esse prazo; depois dele a unidade volta para o estoque e pode ser leiloada para outro cliente.';
+ else
+  v_body := v_body||' Se quiser tentar recuperar o lote, fale com o SAC para reabrir o Pix; a disponibilidade da unidade será conferida na hora.';
+ end if;
+ insert into public.customer_notifications(customer_id,kind,title,body,href,dedupe_key) values(l.customer_id,'lot_payment_expired','Lote cancelado por prazo encerrado',v_body,'/painel','auction_expired:'||l.id::text||':'||l.payment_due_at::text) on conflict do nothing;
  return true;
 end $$;
 revoke all on function public.expire_unpaid_auction_lot(uuid) from public,anon,authenticated;

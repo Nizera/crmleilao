@@ -43,6 +43,77 @@ export const CHARGE_DETAIL_COLUMNS = `${CHARGE_BASE_COLUMNS}, qr_code, qr_code_b
 
 export type TransitionResult = { ok: boolean; reason?: string };
 
+/**
+ * Pagamento tardio sem unidade (quarentena de 48h vencida e unidade já
+ * reprogramada): o dinheiro entrou, então a cobrança FICA aprovada — nada de
+ * reverter para o webhook reenviar em loop. Registra um alerta
+ * `pagamento_tardio_sem_unidade` por item do lote, com catálogo e cliente
+ * reais vindos das etiquetas, para o SAC decidir devolução ou crédito.
+ * Nunca lança: falha ao alertar só loga, não derruba a transição.
+ */
+async function registrarAlertaPagamentoTardio(
+  charge: Charge,
+  lot: { id: string; code: string | null; customer_id: string | null },
+  detalhe: string,
+): Promise<void> {
+  const admin = createAdminClient();
+  try {
+    const { data: etiquetas, error } = await admin
+      .from("catalogo_etiquetas")
+      .select("catalogo_id, customer_id, estado, quarentena_ate")
+      .eq("crm_lot_id", lot.id)
+      .in("estado", ["quarentena", "liberada"]);
+    if (error) throw error;
+
+    const agora = Date.now();
+    const vencidas = (etiquetas ?? []).filter(
+      (e) =>
+        e.estado === "liberada" ||
+        !e.quarentena_ate ||
+        Date.parse(e.quarentena_ate) <= agora,
+    );
+    const fonte = vencidas.length > 0 ? vencidas : (etiquetas ?? []);
+
+    // Um alerta por catálogo do lote (dupla do mesmo item não duplica).
+    const porCatalogo = new Map<string | null, string | null>();
+    for (const etiqueta of fonte) {
+      if (!porCatalogo.has(etiqueta.catalogo_id)) {
+        porCatalogo.set(
+          etiqueta.catalogo_id,
+          etiqueta.customer_id ?? lot.customer_id ?? charge.customer_id,
+        );
+      }
+    }
+    if (porCatalogo.size === 0) {
+      porCatalogo.set(null, lot.customer_id ?? charge.customer_id);
+    }
+
+    for (const [catalogoId, customerId] of porCatalogo) {
+      const { error: alertaError } = await admin.rpc("catalogo_registrar_alerta", {
+        p_tipo: "pagamento_tardio_sem_unidade",
+        p_catalogo_id: catalogoId,
+        p_crm_lot_id: lot.id,
+        p_customer_id: customerId,
+        p_detalhe:
+          `Pagamento Pix tardio confirmado (${charge.code}) no lote ${lot.code ?? lot.id}, ` +
+          `mas sem unidade disponível: ${detalhe} ` +
+          "O SAC deve decidir devolução ou crédito; a cobrança permanece aprovada.",
+      });
+      if (alertaError) {
+        console.error(
+          `[charges] alerta pagamento tardio (lote ${lot.code ?? lot.id}):`,
+          alertaError.message,
+        );
+      }
+    }
+  } catch (error) {
+    console.error(
+      `[charges] alerta pagamento tardio (lote ${lot.code ?? lot.id}):`,
+      error instanceof Error ? error.message : error,
+    );
+  }
+}
+
 async function recordPixIssue(id:string,error?:unknown) {
   const failure=error as {httpStatus?:number;codes?:string[]}|undefined;
   const codes=failure?.codes?.filter(code=>/^[a-z][a-z0-9_]{1,79}$/.test(code)).slice(0,3)??[];
@@ -461,23 +532,60 @@ async function applyTransition(
     return { ok: false, reason: `already_${target}` };
   }
 
-  if (target === "approved") {
-    const { error: lotsError } = await admin
-      .from("lots")
-      .update({ status: "paid", paid_at: paidAt })
-      .eq("charge_id", charge.id)
-      .eq("status", "pending_payment");
+  // Lotes pagos sem unidade (quarentena vencida): a cobrança continua
+  // aprovada e o cliente é avisado de devolução/crédito via SAC, abaixo.
+  const semUnidade: { id: string; code: string | null }[] = [];
 
-    if (lotsError) {
+  if (target === "approved") {
+    // Pix tardio: lote cancelado por prazo também entra — dentro da
+    // quarentena de 48h a unidade ainda é dele e o trigger baixa o estoque;
+    // fora dela, o trigger recusa e tratamos como pagamento sem unidade.
+    // Lote a lote para um recusado não derrubar os demais da cobrança.
+    const { data: chargeLots, error: lotsFetchError } = await admin
+      .from("lots")
+      .select("id, code, status, customer_id")
+      .eq("charge_id", charge.id)
+      .in("status", ["pending_payment", "cancelled"]);
+
+    const reverterCobranca = async () => {
       // Desfaz a transição para que um reenvio do webhook possa concluir.
       // Sem isso, toda nova tentativa cairia em `already_approved` e os
-      // lotes ficariam eternamente como "aguardando pagamento".
+      // lotes ficariam eternamente como "aguardando pagamento". Lotes já
+      // marcados pagos nesta passada ficam pagos e fora do filtro da
+      // próxima tentativa, então o reenvio só processa o restante.
       await admin
         .from("charges")
         .update({ status: charge.status, paid_at: null })
         .eq("id", charge.id)
         .eq("status", "approved");
-      throw new Error(`Falha ao marcar os lotes como pagos: ${lotsError.message}`);
+    };
+
+    if (lotsFetchError) {
+      await reverterCobranca();
+      throw new Error(`Falha ao marcar os lotes como pagos: ${lotsFetchError.message}`);
+    }
+
+    for (const lot of chargeLots ?? []) {
+      const { error: lotError } = await admin
+        .from("lots")
+        .update({ status: "paid", paid_at: paidAt })
+        .eq("id", lot.id)
+        .eq("charge_id", charge.id)
+        .in("status", ["pending_payment", "cancelled"]);
+      if (!lotError) continue;
+
+      if (/quarentena de 48h|unidade já saiu do estoque/.test(lotError.message)) {
+        // Dinheiro recebido sem unidade: NÃO reverte a cobrança nem lança
+        // (lançar faria o webhook reenviar em loop para sempre). O lote
+        // fica cancelado, o alerta vai para o SAC e o cliente é avisado
+        // de devolução/crédito, não de sucesso simples.
+        semUnidade.push({ id: lot.id, code: lot.code });
+        await registrarAlertaPagamentoTardio(charge, lot, lotError.message);
+        continue;
+      }
+
+      await reverterCobranca();
+      throw new Error(`Falha ao marcar os lotes como pagos: ${lotError.message}`);
     }
   } else {
     // Cobrança que não vai ser paga devolve os lotes ao estado elegível.
@@ -497,7 +605,21 @@ async function applyTransition(
 
   // Sino do cliente — notifyCustomer é fire-and-forget (nunca derruba a
   // transição) e deduplica por (customer_id, dedupe_key) no webhook reenviado.
-  if (target === "approved") {
+  if (target === "approved" && semUnidade.length > 0) {
+    const codigos = semUnidade.map((lot) => lot.code ?? lot.id).join(", ");
+    await notifyCustomer({
+      customerId: charge.customer_id,
+      kind: "charge_paid",
+      title: "Pagamento recebido — o SAC vai te chamar",
+      body:
+        `Recebemos o Pix ${charge.code} (${formatBRL(charge.amount)}), mas a unidade do(s) ` +
+        `lote(s) ${codigos} não está mais disponível: o prazo de recuperação de 48h venceu ` +
+        "e o item voltou para o estoque. Não pague de novo — o SAC vai entrar em contato " +
+        "para combinar a devolução do valor ou o crédito em outro lote.",
+      href: "/painel/lotes",
+      dedupeKey: `charge_paid:${charge.id}`,
+    });
+  } else if (target === "approved") {
     await notifyCustomer({
       customerId: charge.customer_id,
       kind: "charge_paid",
@@ -534,7 +656,11 @@ async function applyTransition(
     const diagnostic=await admin.from("charges").update({pix_issue_code:`provider:${target},${detail}`}).eq("id",charge.id).eq("status",target);
     if(diagnostic.error)console.error('[charges] não foi possível guardar diagnóstico:',charge.code);
   }
-  return { ok: true };
+  // ok:true mesmo sem unidade: o pagamento foi confirmado e registrado;
+  // devolver erro aqui só faria o webhook reenviar em loop.
+  return semUnidade.length > 0
+    ? { ok: true, reason: "pagamento_tardio_sem_unidade" }
+    : { ok: true };
 }
 
 /** Webhook: localiza por external_reference e aplica o status vindo do MP. */

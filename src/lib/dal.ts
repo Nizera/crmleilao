@@ -1626,8 +1626,11 @@ export const getCustomerNextShipment = cache(
 
 
 export type CatalogAlertRow = {
+  /** Id do alerta gravado (para resolver); null no derivado "quarentena vencendo". */
+  id?: number | null;
   tipo: string; codigo: string | null; nome: string | null; cliente: string | null;
   detalhe: string; vence_em: string | null; created_at: string;
+  catalogo_id?: string | null; crm_lot_id?: string | null; customer_id?: string | null;
 };
 export type CatalogMovementRow = {
   id: number; tipo: string; codigo: string | null; nome: string | null;
@@ -1640,7 +1643,32 @@ export async function listCatalogAlerts(): Promise<CatalogAlertRow[]> {
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("catalogo_alertas_estoque");
   if (error || !Array.isArray(data)) return [];
-  return data as CatalogAlertRow[];
+  const rows = data as CatalogAlertRow[];
+  // A RPC não devolve o id do alerta gravado; casa com catalogo_alertas
+  // abertos (tipo + lote + catálogo + detalhe) para a tela poder resolver.
+  // O derivado "quarentena_vencendo" fica com id null (sem botão).
+  const { data: abertos } = await supabase
+    .from("catalogo_alertas")
+    .select("id, tipo, catalogo_id, crm_lot_id, detalhe")
+    .is("resolvido_at", null);
+  if (Array.isArray(abertos) && abertos.length > 0) {
+    const restantes = [...abertos];
+    for (const row of rows) {
+      row.id = null;
+      if (row.tipo === "quarentena_vencendo") continue;
+      const indice = restantes.findIndex(
+        (a) =>
+          a.tipo === row.tipo &&
+          (a.crm_lot_id ?? null) === (row.crm_lot_id ?? null) &&
+          (a.catalogo_id ?? null) === (row.catalogo_id ?? null) &&
+          a.detalhe === row.detalhe,
+      );
+      if (indice >= 0) row.id = Number(restantes.splice(indice, 1)[0].id);
+    }
+  } else {
+    for (const row of rows) row.id = null;
+  }
+  return rows;
 }
 /** Últimas movimentações do catálogo (histórico imutável da quarentena). */
 export async function listCatalogMovements(limit = 50): Promise<CatalogMovementRow[]> {
