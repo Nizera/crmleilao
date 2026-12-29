@@ -6,6 +6,7 @@ export const envelopeCollectionOptions = [
   ["estrelas", "Estrelas"],
   ["desafiante", "Desafiante"],
   ["natal", "Natal das Legends"],
+  ["ano-novo", "Ano Novo das Legends"],
 ] as const;
 export type EnvelopeCollection = typeof envelopeCollectionOptions[number][0];
 export function isEnvelopeCollection(value: string): value is EnvelopeCollection {
@@ -15,6 +16,7 @@ export function envelopeCollectionOf(unit: Pick<EnvelopeUnit, "order">): string 
   return unit.order?.catalog_id ?? null;
 }
 export function envelopeCardBack(catalogId?: string | null, snapshot?: { card_back_image?: string } | null): string {
+  if (catalogId === "ano-novo") return "/envelopes/card-back-ano-novo-2027.png";
   // Only trusted, shipped assets; historical snapshots keep their edition.
   if (snapshot?.card_back_image === "/envelopes/card-back-natal-v1.webp" || catalogId === "natal") return "/envelopes/card-back-natal-v1.webp";
   return "/envelopes/card-back-v1.webp";

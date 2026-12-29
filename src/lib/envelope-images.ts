@@ -82,6 +82,12 @@ const images: Record<string, string> = {
 };
 
 export function envelopeImage(player: string, rarity: string): string | undefined {
+  if (rarity === "Prizm" || rarity === "Gold Crumple") {
+    const code = player.split(" · ")[0];
+    if (!/^[A-Z]{3}([1-9]|1[0-9]|20)$/.test(code)) return undefined;
+    const folder = rarity === "Prizm" ? "prizm-sem-serie-v1" : "gold-crumple";
+    return `${process.env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/public/lot-images/catalogo/${folder}/${code}.webp`;
+  }
   const normalize = (value: string) => value.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
   const path = images[normalize(player) + ":" + normalize(rarity)];
   return path ? `${process.env.NEXT_PUBLIC_SUPABASE_URL}/storage/v1/object/public/lot-images/${path}` : undefined;

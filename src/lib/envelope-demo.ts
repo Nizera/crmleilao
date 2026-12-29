@@ -5,11 +5,13 @@ const standardPacks = {
 } as const;
 export const packs = {
   ...standardPacks,
+  "ano-novo": { image:"/envelopes/envelope-ano-novo-2027.png", name:"Ano Novo das Legends", price:"35,00", players:[], chances:[] },
   natal: { image: "/envelopes/envelope-natal-named-v2.webp", name: "Natal das Legends", price: "25,00", players: ["Cristiano Ronaldo","Lionel Messi","Lamine Yamal","Kylian Mbappé","Erling Haaland","Jude Bellingham","Vinícius Júnior","Mohamed Salah","Florian Wirtz","Federico Valverde","Achraf Hakimi","Luis Díaz","Luka Modric","Alphonso Davies","Heung-min Son","Christian Pulisic","Cody Gakpo","Jérémy Doku","Moisés Caicedo","Raúl Jiménez"], chances: [45,35,15,5] },
 } as const;
 export type Pack = keyof typeof packs;
 
 export function drawEnvelopeReward(pack: Pack, random: () => number = Math.random) {
+  if(pack==="ano-novo") throw new Error("Reserva de teste ausente.");
   const selected = packs[pack];
   const draw = random() * 100;
   let cumulative = 0;

@@ -179,7 +179,7 @@ export function EnvelopeStack({ items, single, batch, empty, onCollection, onVie
           {faceUp&&latest?<div key={shown}>
             <strong>{latest.player}</strong>
             <span>{latest.rarity}</span>
-            {latest.gift?<span>Brinde · Fora da coleção</span>:latest.discovery&&<DiscoveryBadge status={latest.discovery}/>}
+            {latest.gift?<span>Brinde · Fora da coleção</span>:latest.discovery&&<DiscoveryBadge collectionOnly={latest.edition==="ano-novo"} status={latest.discovery}/>}
           </div>:<span>Revelando a próxima figurinha…</span>}
         </div>}
         <p>{summary&&results.length+" pacotinhos · "}{fresh} {fresh===1?"nova":"novas"} · {copies} {copies===1?"repetida":"repetidas"}{gifts>0&&" · "+gifts+(gifts===1?" brinde":" brindes")}{unknown>0&&" · "+unknown+" sem classificação"}</p>
@@ -206,7 +206,7 @@ export function EnvelopeStack({ items, single, batch, empty, onCollection, onVie
             {Array.from(tally, ([key, {reward, count}]) => <article key={key}>
               <EnvelopeRewardPhoto player={reward.player} rarity={reward.rarity} thumbnail width={96} height={132} />
               <strong>{reward.player}</strong><span>{reward.rarity} <b>×{count}</b></span>
-              {reward.gift?<span>Brinde</span>:reward.discovery&&<DiscoveryBadge status={reward.discovery} extra={reward.discovery==="new"?count-1:0}/>}
+              {reward.gift?<span>Brinde</span>:reward.discovery&&<DiscoveryBadge collectionOnly={reward.edition==="ano-novo"} status={reward.discovery} extra={reward.discovery==="new"?count-1:0}/>}
             </article>)}</div>}
     </div>}
     {summary&&results.length>0&&<div className="room-tools">

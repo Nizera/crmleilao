@@ -7,7 +7,7 @@ import { notFound } from "next/navigation";
 import { CollectorEditor } from "@/components/client/collector-editor";
 import { ShowcaseSettings } from "@/components/client/collector-showcase";
 import { myShowcase } from "@/app/actions/collector-showcase";
-import {myAlbums} from "@/lib/envelope-album-server";
+import {myAlbums,myParticipation} from "@/lib/envelope-album-server";
 import {clubAccount} from "@/lib/club-server";
 import {TradePanel} from "@/components/client/trade-panel";
 import {AlbumMedal} from "@/components/client/album-medal";
@@ -15,14 +15,18 @@ import {displayAlbumMedal} from "@/app/actions/club-trades";
 import Link from "next/link";
 async function CollectionProfile(){
   const albums=await myAlbums().catch(()=>null);
-  const medals=albums?.filter(a=>a.complete)??[];
+  const participation=await myParticipation().catch(()=>null);
+  const medals=[...(albums?.filter(a=>a.complete)??[]),...(participation?[participation]:[])];
   const equipped=clubEnabled && process.env.CLUB_TRADE_ROUTES==="true"
     ? await clubAccount().then(({db,id})=>db.from("club_profiles").select("album_medal").eq("customer_id",id).maybeSingle()) : null;
   const selected=medals.find(a=>a.name===equipped?.data?.album_medal)?.name;
   return <>
-    {albums?.length?<section id="medalhas" className="grid scroll-mt-24 gap-4 rounded-2xl border p-4">
+    {albums?.length||participation?<section id="medalhas" className="grid scroll-mt-24 gap-4 rounded-2xl border p-4">
       <h2 className="font-bold">Medalhas dos pacotinhos</h2>
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">{albums.map(a=><article key={a.id} className="flex flex-col items-center gap-2 rounded-xl bg-[#092e25] p-3 text-center text-white">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">{participation&&<article className="flex flex-col items-center justify-center gap-2 rounded-xl bg-[#0b183d] p-3 text-center text-white">
+        <AlbumMedal name={participation.name} className="size-20"/>
+        <strong>Virada 2027</strong><span className="text-xs text-amber-100">Participante · {selected===participation.name?"Em destaque":"Conquistada"}</span>
+      </article>}{albums?.map(a=><article key={a.id} className="flex flex-col items-center gap-2 rounded-xl bg-[#092e25] p-3 text-center text-white">
         <Link className="flex w-full flex-1 flex-col items-center gap-2" href={"/painel/envelopes/album?edicao="+encodeURIComponent(a.id)}>
           <span className="relative"><AlbumMedal name={a.name} className={"size-20 "+(a.complete?"":"brightness-60 grayscale-50")}/>{!a.complete&&<LockKeyhole aria-hidden className="absolute bottom-0 right-0 size-6 rounded-full bg-black p-1 text-amber-200"/>}</span>
           <strong className="text-sm">{a.name}</strong>
@@ -90,8 +94,8 @@ async function ProfileSection({section,friend,trades}:{section:string;friend?:st
   const equipped=profile&&process.env.CLUB_TRADE_ROUTES==="true"
     ? await clubAccount().then(({db,id})=>db.from("club_profiles").select("album_medal").eq("customer_id",id).maybeSingle()) : null;
   const albums=await myAlbums().catch(()=>null);
-  const medal=albums?.find(a=>a.complete&&a.name===equipped?.data?.album_medal)?.name;
+  const medal=equipped?.data?.album_medal==="Virada 2027"?(await myParticipation().catch(()=>null))?.name:albums?.find(a=>a.complete&&a.name===equipped?.data?.album_medal)?.name;
   if(section==="editar")return <CollectorEditor medal={medal}/>;
   return <ProfileHome medal={medal} code={profile?.handle?.slice(0,8).toUpperCase()} community={clubEnabled}
-    trades={trades} albums={albums===null||albums.length>0}/>;
+    trades={trades} albums={albums===null||albums.length>0||!!(await myParticipation().catch(()=>null))}/>;
 }

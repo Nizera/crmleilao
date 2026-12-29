@@ -18,7 +18,7 @@ function harness({allowed=true,pilot=true,simulation=false,environment='producti
     if(name==='next/link')return {default:'a'};
     if(name==='@/lib/dal')return {requireCustomer:async()=>({customer:{id:'session-customer'}})};
     if(name==='@/lib/envelope-access-server')return {canUseEnvelopeSimulation:async id=>{assert.equal(id,'session-customer');return simulation;},getEnvelopeAccess:async id=>{assert.equal(id,'session-customer');return {allowed,pilot_only:pilot}}};
-    if(name==='@/lib/envelopes-server')return {loadEnvelopePanel:async id=>{assert.equal(id,'session-customer');loads++;return {}}};
+    if(name==='@/lib/envelopes-server')return {loadActiveEnvelopeCatalogIds:async()=>['lendas','estrelas','desafiante'],loadEnvelopePanel:async id=>{assert.equal(id,'session-customer');loads++;return {}}};
     if(name.includes('envelope-collection'))return {ClientEnvelopeCollection:'free-simulator'};
     if(name.includes('envelope-panel'))return {EnvelopePanel:'paid-panel'};
     throw new Error(name);

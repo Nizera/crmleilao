@@ -328,11 +328,11 @@ html:has(.client-pack-checkout[open]),body:has(.client-pack-checkout[open]) { ov
 .envelope-collection-flip:focus-visible,.envelope-collection-turn:focus-visible,.envelope-collection-filter select:focus-visible { outline:2px solid var(--primary); outline-offset:-3px; }
 @keyframes envelope-collection-turn { from { opacity:.4; transform:perspective(800px) rotateY(-16deg); } to { opacity:1; transform:perspective(800px) rotateY(0); } }
 @media(prefers-reduced-motion:reduce) { .client-envelope-foundPhoto .envelope-collection-face { animation:none; } }
-.client-pack-fan[data-pack-count="4"] { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:start; gap:24px 14px; padding:24px 0; }
-.client-pack-fan[data-pack-count="4"] .client-pack-choice { width:100%; transform:none; }
-.client-pack-fan[data-pack-count="4"] .client-pack-art { transform:none; }
-.client-pack-fan[data-pack-count="4"] .client-pack-choice > .client-pack-offer { margin-top:10px; }
-@media(min-width:800px) { .client-pack-fan[data-pack-count="4"] { grid-template-columns:repeat(4,minmax(0,1fr)); } }
+.client-pack-fan:is([data-pack-count="4"],[data-pack-count="5"]) { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:start; gap:24px 14px; padding:24px 0; }
+.client-pack-fan:is([data-pack-count="4"],[data-pack-count="5"]) .client-pack-choice { width:100%; transform:none; }
+.client-pack-fan:is([data-pack-count="4"],[data-pack-count="5"]) .client-pack-art { transform:none; }
+.client-pack-fan:is([data-pack-count="4"],[data-pack-count="5"]) .client-pack-choice > .client-pack-offer { margin-top:10px; }
+@media(min-width:800px) { .client-pack-fan:is([data-pack-count="4"],[data-pack-count="5"]) { grid-template-columns:repeat(4,minmax(0,1fr)); } }
 
 .virada-preview {
   display:flex; align-items:center; justify-content:center; gap:clamp(16px,4vw,42px);
@@ -355,3 +355,6 @@ html:has(.client-pack-checkout[open]),body:has(.client-pack-checkout[open]) { ov
 .virada-preview-copy h3 { margin:6px 0; font-size:clamp(20px,5vw,31px); font-weight:900; line-height:1.05; text-wrap:balance; }
 .virada-preview-copy p { font-size:clamp(12px,3vw,16px); color:#ffe2a1; font-weight:600; }
 .virada-preview-copy small { display:block; color:#d6ddf3; margin-top:8px; font-size:12px; }
+.virada-preview-art strong, .virada-locked [role=timer] { font-variant-numeric:tabular-nums; white-space:nowrap; }
+.client-pack-fan .client-pack-choice.virada-locked:disabled { opacity:1; cursor:default; filter:none; }
+.virada-locked .client-pack-discount { color:#182038; background:#ffda70; font-weight:900; padding:4px 10px; border-radius:6px; }
