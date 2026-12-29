@@ -16,7 +16,7 @@ export const myAlbums = cache(async () => {
   ]);
   if (catalog.error) throw catalog.error;
   return (catalog.data as (Edition & {active:boolean;pilot_only:boolean})[])
-    .filter(e=>(pilot||!e.pilot_only)&&(e.active||history.some(h=>h.edition===e.id)))
+    .filter(e=>e.id!=="ano-novo"&&(pilot||!e.pilot_only)&&(e.active||history.some(h=>h.edition===e.id)))
     .map(e=>({...buildAlbum(e,history),active:e.active}));
 });
 
@@ -43,3 +43,18 @@ export async function albumOpenings(customerId:string, editions?:string[]) {
   }
   return history;
 }
+
+// Participation is based on settled purchases, including unopened packs.
+export const participationMedal = cache(async (customerId:string) => {
+  const {data,error}=await createAdminClient().from("envelope_orders").select("id")
+    .eq("customer_id",customerId).eq("catalog_id","ano-novo").eq("kind","pack").eq("status","paid")
+    .not("paid_at","is",null).gt("amount_cents",0).eq("refunded_cents",0)
+    .is("admin_grant_batch",null).is("grant_logistics_id",null).limit(1);
+  if(error) throw error;
+  return data?.length ? {id:"ano-novo",name:"Virada 2027",complete:true as const} : null;
+});
+
+export const myParticipation = cache(async () => {
+  const {customer}=await requireCustomer();
+  return participationMedal(customer.id);
+});

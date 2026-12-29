@@ -272,7 +272,7 @@ export function EnvelopeStudio({ batchSize, editionId, available, onCommit, embe
           {phase==="revealed" && reward && <>
             <h3 className="room-player" role="status">{reward.player}</h3>
             <div className="room-tools">
-              {reward.discovery&&<DiscoveryBadge status={reward.discovery}/>}
+              {reward.discovery&&<DiscoveryBadge collectionOnly={reward.edition==="ano-novo"} status={reward.discovery}/>}
               <button onClick={()=>setBack(!back)}>Ver {back?"frente":"verso"}</button>
               <button onClick={()=>zoomCard(!zoom)}>{zoom?"Reduzir":"Ampliar"}</button>
             </div>

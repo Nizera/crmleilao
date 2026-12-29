@@ -26,7 +26,8 @@ export async function getEnvelopePanelAction(): Promise<ActionResult<EnvelopePan
 export async function createEnvelopeOrderAction(input: { requestKey: string; catalogId?: string; quantity: number; expectedUnitPrice?: number; kind: "pack" | "freight"; shippingDate?: string }): Promise<ActionResult<{ order: EnvelopeOrder; warning?: string }>> {
   try {
     const { customer } = await requireCustomer(); await requireEnvelopeAccess(customer.id);
-    const parsed = z.object({ requestKey: z.uuid(), catalogId: z.enum(["lendas", "estrelas", "desafiante", "natal"]).optional(), quantity: z.number().int().min(1).max(10), expectedUnitPrice: z.number().int().positive().optional(), kind: z.enum(["pack", "freight"]), shippingDate: z.iso.date().optional() }).parse(input);
+    const parsed = z.object({ requestKey: z.uuid(), catalogId: z.enum(["lendas", "estrelas", "desafiante", "natal", "ano-novo"]).optional(), quantity: z.number().int().min(1).max(10), expectedUnitPrice: z.number().int().positive().optional(), kind: z.enum(["pack", "freight"]), shippingDate: z.iso.date().optional() }).parse(input);
+    if (parsed.catalogId === "ano-novo" && Date.now() < Date.parse("2026-12-29T21:00:00-03:00")) throw new Error("A edição de Ano Novo abre às 21h de Brasília.");
     if (!await allow("store-checkout", "envelope:" + customer.id)) throw new Error("Aguarde um momento antes de tentar novamente.");
     // Frete com data paga só aquela data de envio; sem data, o banco mira a
     // primeira data em aberto com frete devido.
@@ -87,7 +88,7 @@ export async function getEnvelopeHistoryAction(kind: "collection" | "orders", of
     const { customer } = await requireCustomer(); await requireEnvelopeAccess(customer.id);
     z.enum(["collection", "orders"]).parse(kind); z.number().int().min(0).max(1000000).parse(offset);
     z.string().max(100).parse(query);
-    z.enum(["all", "lendas", "estrelas", "desafiante", "natal", "live"]).parse(collection);
+    z.enum(["all", "lendas", "estrelas", "desafiante", "natal", "ano-novo", "live"]).parse(collection);
     if (!await allow("loyalty-read", "envelope:" + customer.id)) throw new Error("Aguarde para carregar mais.");
     if (kind === "orders") return { ok: true as const, kind, ...await loadEnvelopeOrdersPage(customer.id, offset) };
     return { ok: true as const, kind, ...await loadEnvelopeCollectionPage(customer.id, offset, query, collection) };
@@ -112,6 +113,10 @@ export async function configureEnvelopesAction(form: FormData): Promise<ActionRe
     if (!id) {
       const fee = z.coerce.number().min(0).max(100).parse(form.get("fee_percent"));
       values = { enabled: form.get("enabled") === "on", fee_percent: fee };
+    } else if (id === "ano-novo") {
+      const price = 35;
+      values = {image:"/envelopes/envelope-ano-novo-2027.png", price_cents: Math.round(price*100),
+        players:["Prizm","Gold Crumple"], chances:[50,50,0,0], active:form.get("active")==="on"};
     } else {
       z.enum(["lendas", "estrelas", "desafiante", "natal"]).parse(id);
       const price = z.coerce.number().positive().max(100000).parse(String(form.get("price") ?? "").replace(",", "."));

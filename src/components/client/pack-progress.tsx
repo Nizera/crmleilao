@@ -79,7 +79,7 @@ export function PackProgress({result,name,fresh,duplicate,onViewAlbum}:{
       {!onViewAlbum&&<button disabled={pending} onClick={()=>run(async()=>{await shareMedal(name,extras?.handle);return "";})}><Share2 size={16}/> Compartilhar conquista</button>}
     </div>}
     <div className="room-links">
-      {onViewAlbum?<button onClick={onViewAlbum}>{label}</button>:<Link href={"/painel/envelopes/album?edicao="+encodeURIComponent(edition??"")}>{label}</Link>}
+      {edition==="ano-novo"?<span>Salva na sua coleção de Ano Novo</span>:onViewAlbum?<button onClick={onViewAlbum}>{label}</button>:<Link href={"/painel/envelopes/album?edicao="+encodeURIComponent(edition??"")}>{label}</Link>}
       {trade&&<Link href="/painel/perfil?aba=trocas#trocas">Central de trocas</Link>}
       {mission&&!earned&&<button disabled={pending} onClick={()=>run(async()=>{
         const answer=await playClub(mission.season,"mission","discovery");

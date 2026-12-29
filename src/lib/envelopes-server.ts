@@ -60,9 +60,15 @@ export async function settleEnvelopePayment(payment: MpOrder) {
   const refund = ["refunded", "charged_back"].includes(payment.status) || payment.statusDetail === "refunded";
   const status = payment.statusDetail === "partially_refunded" ? "review" : refund ? "refunded" : target === "approved" ? "paid" : target === "rejected" ? "failed" : target;
   if (!status) return;
-  const { error } = await createAdminClient().rpc("settle_envelope_payment", {
-    p_reference: payment.externalReference, p_mp_id: payment.id, p_amount: payment.amount, p_status: status, p_paid_at: payment.dateApproved,
-  });
+  const db = createAdminClient();
+  const args = {p_reference: payment.externalReference, p_mp_id: payment.id, p_amount: payment.amount, p_status: status, p_paid_at: payment.dateApproved};
+  const { error } = await db.rpc("settle_envelope_payment", args);
+  // An approval arriving after the reservation expired must not create unbacked units.
+  if (status === "paid" && error?.code === "P2027") {
+    const review = await db.rpc("settle_envelope_payment", {...args, p_status: "review"});
+    if (review.error) throw review.error;
+    return;
+  }
   if (error) throw error;
 }
 export async function syncEnvelopeOrder(order: EnvelopeOrder, signal?: AbortSignal) {
@@ -124,6 +130,12 @@ export async function loadEnvelopePanel(customerId: string): Promise<EnvelopePan
     canUseEnvelopeSimulation(customerId),
   ]);
   if (settings.error || catalog.error || openDates.error) throw new Error("Não foi possível carregar os pacotinhos. Confira a instalação do módulo.");
+  const limited = catalog.data.find(pack => pack.id === "ano-novo");
+  if (limited) {
+    const stock = await db.from("envelope_new_year_stock").select("code",{count:"exact",head:true}).is("order_id",null);
+    if (stock.error || stock.count === null) throw new Error("Não foi possível consultar o estoque de Ano Novo.");
+    limited.remaining = stock.count;
+  }
   // Frete separado por data de envio: um card por data em aberto. Item
   // antigo acumulado mira a próxima saída; pacotinho de segunda mira o
   // envio seguinte, sem interferir no envio de amanhã já pago/incluído.
@@ -154,7 +166,7 @@ export async function loadEnvelopePanel(customerId: string): Promise<EnvelopePan
       .eq("source_kind","envelope").is("shipment_id",null).is("cancelled_at",null),
   ]);
   if (shipping.error) throw shipping.error;
-  return { enabled: access.sales_enabled, pilot: access.pilot_only, catalog: catalog.data.filter(pack => String(pack.id)!=="ano-novo" && (!pack.pilot_only || pilot)),
+  return { serverNow: Date.now(), enabled: access.sales_enabled, pilot: access.pilot_only, catalog: catalog.data.filter(pack => !pack.pilot_only || pilot),
     orders:orders.items, ordersTotal:orders.total, units:[...ready,...collection.items],
     collectionTotal:collection.total, hasShipping:ready.some(unit => !unit.order?.admin_grant_batch) || (shipping.count ?? 0) > 0, freight: freight.data, freights, checkoutFreight: freights[freightDays.indexOf(checkoutDay)] };
 }
@@ -168,7 +180,10 @@ export async function loadEnvelopeUnits(customerId: string, ids: string[]): Prom
   const {data,error} = await createAdminClient().from("envelope_units").select(unitSelect).eq("customer_id",customerId).in("id",ids);
   if (error) throw error;
   const units=normalizeUnits(data as unknown as EnvelopeUnit[]);
-  const editions=[...new Set(units.filter(isPurchasedPack).flatMap(u=>u.order?.catalog_id?[u.order.catalog_id]:[]))];
+  for (const unit of units) {
+    if (unit.order?.catalog_id==="ano-novo" && isPurchasedPack(unit) && unit.opened_at) unit.discovery="new";
+  }
+  const editions=[...new Set(units.filter(u=>isPurchasedPack(u)&&u.order?.catalog_id!=="ano-novo").flatMap(u=>u.order?.catalog_id?[u.order.catalog_id]:[]))];
   if(!editions.length)return units;
   try {
     const history=await albumOpenings(customerId,editions);
@@ -185,7 +200,7 @@ export async function loadEnvelopeUnits(customerId: string, ids: string[]): Prom
         }catch{console.error("Aviso de medalha indisponível");}
       }
     }
-    return units.map(unit=>isPurchasedPack(unit)?{...unit,discovery:statuses.get(unit.id),progress:progress.get(unit.order?.catalog_id??"")}:unit);
+    return units.map(unit=>isPurchasedPack(unit)&&unit.order?.catalog_id!=="ano-novo"?{...unit,discovery:statuses.get(unit.id),progress:progress.get(unit.order?.catalog_id??"")}:unit);
   } catch {
     // The opening already committed. A history outage must not hide the reward.
     return units;
@@ -199,7 +214,7 @@ export async function loadEnvelopeOrdersPage(customerId: string, offset: number)
 }
 export async function loadEnvelopeCollectionPage(customerId: string, offset: number, search = "", collection: EnvelopeCollection = "all") {
   if (!isEnvelopeCollection(collection)) throw new Error("Coleção inválida.");
-  if (collection === "natal") {
+  if (collection === "natal" || collection === "ano-novo") {
     const { data: allowed, error } = await createAdminClient().rpc("envelope_catalog_customer_access", { p_customer: customerId, p_catalog: collection });
     if (error) throw error;
     if (!allowed) throw new Error("Coleção disponível somente para as contas autorizadas.");

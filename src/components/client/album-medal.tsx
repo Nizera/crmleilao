@@ -9,6 +9,7 @@ const editions = new Map([
 ]);
 
 export function albumMedalImage(name: string) {
+  if(name==="Virada 2027")return "/envelopes/medals/ano-novo.png";
   const edition = editions.get(name.trim().toLowerCase());
   return edition ? "/envelopes/medals/" + edition + ".webp" : null;
 }

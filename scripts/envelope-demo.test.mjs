@@ -8,6 +8,13 @@ const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.Modu
 const { packs, drawEnvelopeReward } = await import('data:text/javascript;base64,' + Buffer.from(compiled).toString('base64'));
 const rarities = ['Lilás', 'Bronze', 'Prata', 'Dourada'];
 for (const [id, pack] of Object.entries(packs)) {
+  if (id === 'ano-novo') {
+    test('Ano Novo exige reserva individual em vez de sorteio por raridade', () => {
+      assert.ok(fs.existsSync('public'+pack.image));
+      assert.throws(()=>drawEnvelopeReward(id), /Reserva de teste ausente/);
+    });
+    continue;
+  }
   test(`${id}: all rarity boundaries, players and real images`, () => {
     assert.equal(pack.chances.reduce((a,b) => a+b,0),100);
     assert.ok(fs.existsSync('public'+pack.image));

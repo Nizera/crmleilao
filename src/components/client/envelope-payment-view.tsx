@@ -24,6 +24,11 @@ export function EnvelopePaymentView({order,checking,paused,error,available,verif
       {order.kind === "pack" && <Image className="envelope-payment-pack" unoptimized src={envelopePackImage(order.snapshot.image)} width={160} height={230} alt={`Pacotinho ${order.snapshot.name}`} />}
       <strong>{order.kind === "freight" ? "Frete dos pacotinhos" : `${order.snapshot.name} · ${order.quantity} ${order.quantity === 1 ? "pacotinho" : "pacotinhos"}`}</strong>
       <p>{money(order.amount_cents)} · Pago</p>
+      {order.catalog_id==="ano-novo" && order.paid_at && !order.refunded_cents && order.amount_cents>0 && !order.admin_grant_batch &&
+        <a href="/painel/perfil?aba=medalhas" className="flex items-center justify-center gap-2 text-sm font-bold underline">
+          <Image src="/envelopes/medals/ano-novo.png" width={40} height={40} alt="" unoptimized />
+          Ver medalha de participante · Virada 2027
+        </a>}
       {available > 0 && <button disabled={checking} className="client-envelope-add" onClick={open}>{available === 1 ? "Abrir pacotinho" : "Abrir pacotinhos"}<ArrowRight aria-hidden="true" size={18}/></button>}
       {checking && <p role="status"><Loader2 aria-hidden="true" className="inline size-4 animate-spin"/> Atualizando sua compra…</p>}
       <button className="client-envelope-textButton" onClick={continueShopping}>{order.kind === "freight" ? "Voltar aos pacotinhos" : "Continuar comprando"}</button>

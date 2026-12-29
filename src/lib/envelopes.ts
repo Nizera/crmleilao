@@ -1,4 +1,4 @@
-export type EnvelopeCatalog = { id: string; name: string; price_cents: number; image: string; card_back_image?: string; pilot_only?: boolean; players: string[]; chances: number[]; active: boolean };
+export type EnvelopeCatalog = { remaining?: number; id: string; name: string; price_cents: number; image: string; card_back_image?: string; pilot_only?: boolean; players: string[]; chances: number[]; active: boolean };
 export type EnvelopeOrder = {
   id: string; code: string; customer_id: string; kind: "pack" | "freight"; catalog_id: string | null;
   quantity: number; snapshot: EnvelopeCatalog; amount_cents: number; status: string;
@@ -13,7 +13,7 @@ export type EnvelopeOrder = {
 };
 export type EnvelopeUnit = { progress?: import("./envelope-album").AlbumProgress; discovery?: import("./envelope-album").DiscoveryStatus; id: string; order_id: string | null; customer_id: string; sequence: number; player: string | null; rarity: string | null; opened_at: string | null; logistics_id: string | null; created_at: string; order: (Pick<EnvelopeOrder, "customer_id" | "kind" | "paid_at" | "refunded_cents" | "grant_logistics_id" | "id" | "code" | "catalog_id" | "snapshot" | "amount_cents" | "quantity" | "status" | "admin_grant_batch"> & { grant_logistics?: EnvelopeUnit["logistics"] }) | null; logistics?: { moved_at: string | null; shipment_id: string | null; shipping_date: string; cancelled_at: string | null; shipment?: { status: string; tracking_code: string | null } | null } | null };
 export type EnvelopeFreight = { status: "included" | "paid" | "existing" | "awaiting" | "due"; amount_cents: number; order_id?: string | null; shipping_date: string };
-export type EnvelopePanelState = { collectionTotal?: number; ordersTotal?: number; hasShipping?: boolean; enabled: boolean; pilot?: boolean; catalog: EnvelopeCatalog[]; orders: EnvelopeOrder[]; units: EnvelopeUnit[]; freight: EnvelopeFreight; freights?: EnvelopeFreight[]; checkoutFreight?: EnvelopeFreight; };
+export type EnvelopePanelState = { serverNow?: number; collectionTotal?: number; ordersTotal?: number; hasShipping?: boolean; enabled: boolean; pilot?: boolean; catalog: EnvelopeCatalog[]; orders: EnvelopeOrder[]; units: EnvelopeUnit[]; freight: EnvelopeFreight; freights?: EnvelopeFreight[]; checkoutFreight?: EnvelopeFreight; };
 export const envelopeMoney = (cents: number) => (cents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 export const envelopePaymentLabels: Record<string, string> = { creating: "Preparando Pix", pending: "Aguardando Pix", paid: "Pago", cancelled: "Cancelado", expired: "Expirado", failed: "Não aprovado", refunded: "Estornado", review: "Em análise" };
 export function envelopeDelivery(unit: EnvelopeUnit) {

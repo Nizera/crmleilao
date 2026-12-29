@@ -3,12 +3,12 @@
 import {revalidatePath} from "next/cache";
 import {z} from "zod";
 import {clubAccount} from "@/lib/club-server";
-import {myAlbums} from "@/lib/envelope-album-server";
+import {myAlbums,participationMedal} from "@/lib/envelope-album-server";
 
 export async function displayAlbumMedal(form:FormData){
   const {id,db}=await clubAccount();
   const edition=z.string().max(80).parse(form.get("edition"));
-  const earned=(await myAlbums()).find(a=>a.complete&&a.id===edition);
+  const earned=edition==="ano-novo"?await participationMedal(id):(await myAlbums()).find(a=>a.complete&&a.id===edition);
   if(edition&&!earned)throw new Error("Medalha indisponível.");
   const {error}=await db.from("club_profiles").upsert({customer_id:id,album_medal:earned?.name??null},{onConflict:"customer_id",defaultToNull:false});
   if(error)throw new Error("Não foi possível atualizar sua medalha.");
@@ -54,7 +54,9 @@ export async function visitCollector(token:string){
   const [history,catalog]=await Promise.all([albumOpenings(p.customer_id),
     db.from("envelope_catalog").select("id,name,image,players,chances").eq("pilot_only",false)]);
   if(catalog.error)throw new Error("Álbuns indisponíveis");
-  const medals=(catalog.data??[]).filter(e=>buildAlbum(e,history).complete).map(e=>e.name as string);
+  const medals=(catalog.data??[]).filter(e=>e.id!=="ano-novo"&&buildAlbum(e,history).complete).map(e=>e.name as string);
+  const participation=await participationMedal(p.customer_id);
+  if(participation)medals.push(participation.name);
   const photo=p.appearance?.shareIdentity===true?p.appearance.photo:"";
   return {medals,photo:typeof photo==="string"&&photo.startsWith("data:image/webp;base64,")?photo:""};
 }
