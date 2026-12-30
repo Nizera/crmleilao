@@ -1,5 +1,5 @@
 export type RaffleSummary = { paid: number; reserved: number; received: number; instantPrizes: number };
-export type RaffleSummaryOrder = { campaign_id: string; status: string; amount: number | string; numbers: number[]; created_at: string; paid_at: string | null };
+export type RaffleSummaryOrder = { coin_amount?:number; coin_refunded_at?:string|null; campaign_id: string; status: string; amount: number | string; numbers: number[]; created_at: string; paid_at: string | null };
 export function summarizeRaffleCampaigns(orders: RaffleSummaryOrder[], prizes: { campaign_id: string; kind: string }[] = []): Record<string, RaffleSummary> {
   const result: Record<string, RaffleSummary> = {};
   const entry = (id: string) => result[id] ??= { paid: 0, reserved: 0, received: 0, instantPrizes: 0 };

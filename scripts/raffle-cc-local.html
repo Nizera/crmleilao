@@ -1,0 +1,72 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OCDL · Rifas</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f7f7f3;color:#102c23;font:15px system-ui}header{background:#092c22;color:white;padding:22px 5%;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}b.logo{font-size:21px;letter-spacing:-1px}em{font-style:normal;color:#ffce31}main{max-width:970px;margin:auto;padding:18px}nav,article,div.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}nav{margin:18px 0}button,input,select{font:inherit;color:inherit;background:white;border:1px solid #d4dbd7;padding:11px;border-radius:10px;max-width:100%}button{cursor:pointer;font-weight:650}button.on,button.primary{background:#ffd12e;border-color:#ffd12e;color:#15281f}button:hover{border-color:#837026}button:disabled{opacity:.45;cursor:default}section,article{background:white;padding:20px;border-radius:16px;border:1px solid #e0e4df;margin:12px 0}article{justify-content:space-between}label{display:grid;gap:7px;font-weight:600}h2{margin:4px 0 15px;letter-spacing:-.6px}small,p{color:#53645f;line-height:1.5}header small{color:#c2d8cf}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:14px;margin:16px 0}.nums{display:grid;grid-template-columns:repeat(auto-fill,minmax(55px,1fr));gap:6px;max-height:290px;overflow:auto;margin:16px 0}.nums button{padding:10px 3px}.stat{padding:16px;background:#eaf5ed;border-radius:12px}.stat.cc{background:#fff4cb}.stat strong{display:block;font-size:23px;margin-top:6px}.foot{position:sticky;bottom:8px;background:#092c22;color:white;padding:16px;border-radius:14px;justify-content:space-between}#msg{color:#8b3107;font-weight:600} [hidden]{display:none!important} input,select{min-width:0}h3{overflow-wrap:anywhere}button:focus-visible{outline:3px solid #2884cc}
+</style>
+<header><b class="logo">OCDL <em> / </em> Rifas</b><small>TESTE LOCAL · Pix simulado · Dados temporários</small><b id="wallet"></b></header>
+<main><nav><button data-page="admin">Campanhas</button><button data-page="new">＋ Nova rifa</button><button data-page="client">Cliente</button><button data-page="dash">Dashboard</button></nav>
+<p id="msg" role="status"></p><div id="view"></div></main>
+<script>
+const $=id=>document.getElementById(id),fmt=n=>(+n).toLocaleString('pt-BR',{maximumFractionDigits:2}),cc=n=>fmt(n)+' CC',br=n=>(+n).toLocaleString('pt-BR',{style:'currency',currency:'BRL'}),esc=t=>t.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
+let data,page='admin',cid='',ns=[],pay='',busy=false
+const names={pix:'Somente Pix',coins:'Somente CaraCoins',both:'Pix ou CaraCoins'}
+async function run(x){
+ if(busy)return
+ busy=true
+ try{
+ const r=await fetch('/state',x?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(x)}:{})
+ const next=await r.json()
+ if(!r.ok)throw Error(next.error)
+ data=next
+ if(x?.op==='create'){cid=data.id;page='client';pay='';ns=[]}
+ if(['coins','pix'].includes(x?.op))ns=[]
+ draw()
+ $('msg').textContent=({create:'Campanha de teste criada.',coins:'Compra confirmada com CaraCoins.',pix:'Pix simulado confirmado.',refund:'CaraCoins devolvidos.',credit:'500 CC de teste adicionados.'})[x?.op]||''
+ }catch(e){$('msg').textContent=e.message}finally{busy=false}
+}
+function go(p,id=''){page=p;cid=id;ns=[];pay='';$('msg').textContent='';draw()}
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>go(b.dataset.page))
+function draw(){
+ $('wallet').textContent='Saldo · '+cc(data.balance)
+ document.querySelectorAll('nav button').forEach(b=>b.className=b.dataset.page===page?'on':'')
+ const v=$('view'),cs=data.campaigns
+ if(page==='new'){
+ v.innerHTML='<section><h2>Nova rifa</h2><form id="form"><label>Nome da campanha<input required maxlength="160" id="title"></label><div class="grid"><label>Quantidade de cotas<input type="number" id="qty" min="2" max="1000" value="100" required></label><label>Pagamento<select id="mode">'+Object.entries(names).map(([k,s])=>'<option value="'+k+'">'+s+'</option>').join('')+'</select></label></div><div class="grid">'+['pix','coins'].map(k=>'<div id="'+k+'Box"><label>Preço por cota ('+(k==='pix'?'R$':'CC')+')<input id="'+k+'" type="number" min=".01" max="10000" step=".01" required></label><p>Promoção opcional</p><label>A partir de quantas cotas?<input id="'+k+'N" type="number" min="2"></label><label>Preço promocional por cota<input id="'+k+'P" type="number" min=".01" step=".01"></label></div>').join('')+'</div><button class="primary">Criar e testar como cliente →</button></form></section>'
+ $('mode').onchange=()=>{for(const k of ['pix','coins']){const hide=!['both',k].includes($('mode').value);$(k+'Box').hidden=hide;$(k+'Box').querySelectorAll('input').forEach(i=>i.disabled=hide)}}
+ $('mode').onchange()
+ $('form').onsubmit=e=>{e.preventDefault();const m=$('mode').value,tiers=k=>$(k).disabled||!($(k+'N').value||$(k+'P').value)?[]:[{min_quantity:+$(k+'N').value,unit_price:+$(k+'P').value}];run({op:'create',title:$('title').value,total_numbers:+$('qty').value,payment_mode:m,unit_price:m==='coins'?1:+$('pix').value,coin_price:m==='pix'?null:+$('coins').value,price_tiers:tiers('pix'),coin_tiers:tiers('coins')})}
+ return}
+ const select='<select aria-label="Campanha" id="campaign">'+(page==='dash'?'<option value="">Todas as campanhas</option>':'')+cs.map(c=>'<option value="'+c.id+'" '+(cid===c.id?'selected':'')+'>'+esc(c.title)+'</option>').join('')+'</select>'
+ if(page==='admin'||!cs.length){
+ v.innerHTML='<h2>Campanhas</h2>'+(cs.length?cs.map(c=>'<article><div><strong>'+esc(c.title)+'</strong><p>'+names[c.payment_mode]+' · '+c.total_numbers+' cotas · '+(c.status==='open'?'Aberta':'Pausada')+'</p></div><div class="row"><button data-status="'+c.id+'">'+(c.status==='open'?'Pausar':'Reabrir')+'</button><button class="primary" data-buy="'+c.id+'">Ver como cliente</button></div></article>').join(''):'<section><h3>Crie sua primeira campanha de teste</h3><p>O saldo e as compras existem só nesta prévia. Ao reiniciar o servidor, os dados são descartados.</p><button class="primary" id="start">＋ Criar rifa</button></section>')
+ if($('start'))$('start').onclick=()=>go('new')
+ document.querySelectorAll('[data-status]').forEach(b=>b.onclick=()=>run({op:'status',id:b.dataset.status}))
+ document.querySelectorAll('[data-buy]').forEach(b=>b.onclick=()=>go('client',b.dataset.buy))
+ return}
+ if(page==='client'&&!cid)cid=cs[0].id
+ const orders=data.orders.filter(o=>!cid||o.campaign_id===cid),paid=orders.filter(o=>o.status==='paid'),taken=paid.flatMap(o=>o.numbers)
+ if(page==='dash'){
+ const sum=(arr,k)=>arr.reduce((s,o)=>s+Math.round(o[k]*100),0)/100,g=sum(paid,'amount'),fee=Math.round(g)/100,a=sum(orders,'coin_amount'),net=sum(paid,'coin_amount')
+ v.innerHTML='<h2>Visão geral</h2>'+select+'<section><h3>Pix · Faturamento em reais</h3><div class="grid">'+[['Bruto',br(g)],['Taxa de 1%',br(fee)],['Líquido',br(g-fee)],['CaraCoins usados',cc(a)],['Estornados',cc(a-net)],['Líquido em moedas',cc(net)]].map(([t,n],i)=>'<div class="stat '+(i>=3?'cc':'')+'">'+t+'<strong>'+n+'</strong></div>'+(i===2?'</div><h3>CaraCoins · '+paid.filter(o=>+o.coin_amount).length+' compras ativas</h3><div class="grid">':'')).join('')+'</div></section><h3>'+taken.length+' cotas pagas</h3><p>Para estornar CaraCoins, pause a campanha em Campanhas.</p>'+orders.map(o=>'<article><div>'+esc(cs.find(c=>c.id===o.campaign_id).title)+' · '+o.numbers.length+' cota(s) · '+(+o.coin_amount?cc(o.coin_amount):br(o.amount))+'</div>'+(o.coin_refunded_at?'Estornado':+o.coin_amount?'<button data-refund="'+o.id+'">Estornar</button>':'Pix simulado')+'</article>').join('')
+ document.querySelectorAll('[data-refund]').forEach(b=>b.onclick=()=>confirm('Devolver as moedas e liberar as cotas?')&&run({op:'refund',id:b.dataset.refund}))
+ }else{
+ const c=cs.find(c=>c.id===cid)
+ pay=pay||(c.payment_mode==='coins'?'coins':'pix')
+ v.innerHTML='<div class="row">'+select+'<button id="credit">＋ 500 CC de teste</button></div><section><h2>'+esc(c.title)+'</h2><p>'+taken.length+' de '+c.total_numbers+' cotas pagas · '+(c.status==='open'?'Aberta':'Pausada')+'</p><div class="row">'+['pix','coins'].filter(k=>[k,'both'].includes(c.payment_mode)).map(k=>'<button class="'+(pay===k?'on':'')+'" data-pay="'+k+'">'+(k==='pix'?'Pix · '+br(c.unit_price):'CaraCoins · '+cc(c.coin_price))+' por cota</button>').join('')+'</div><p id="offer"></p><div class="nums">'+Array.from({length:c.total_numbers},(_,i)=>'<button data-num="'+i+'" '+(taken.includes(i)?'disabled':'')+'>'+String(i).padStart(3,'0')+'</button>').join('')+'</div></section><div class="foot row"><b id="sum"></b><button class="primary" id="buy"></button></div>'
+ $('credit').onclick=()=>run({op:'credit'})
+ const coin=pay==='coins',money=coin?cc:br,tiers=coin?c.coin_tiers:c.price_tiers
+ $('offer').textContent=tiers.map(t=>'A partir de '+t.min_quantity+' cotas, '+money(t.unit_price)+' cada.').join(' ')
+ function update(){
+ const unit=tiers.filter(t=>ns.length>=t.min_quantity).at(-1)?.unit_price??(coin?c.coin_price:c.unit_price),total=Math.round(unit*100)*ns.length/100
+ $('sum').textContent=ns.length+' cota(s) · '+money(total)+(coin?' · Saldo após compra '+cc(data.balance-total):'')
+ $('buy').disabled=!ns.length||c.status!=='open'||coin&&total>data.balance
+ $('buy').textContent=coin?(total>data.balance?'Saldo insuficiente':'Pagar com CaraCoins'):'Simular Pix'
+ $('buy').onclick=()=>confirm('Confirmar '+money(total)+' no teste?')&&run({op:pay,id:cid,key:crypto.randomUUID(),ns,total})
+ document.querySelectorAll('[data-num]').forEach(b=>{const n=+b.dataset.num;b.className=ns.includes(n)?'on':'';b.setAttribute('aria-pressed',ns.includes(n));b.onclick=()=>{ns=ns.includes(n)?ns.filter(i=>i!==n):[...ns,n];update()}})
+ }
+ update()
+ document.querySelectorAll('[data-pay]').forEach(b=>b.onclick=()=>{pay=b.dataset.pay;draw()})
+ }
+ $('campaign').onchange=e=>go(page,e.target.value)
+}
+run()
+</script></html>

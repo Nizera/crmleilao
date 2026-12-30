@@ -18,7 +18,7 @@ async function scanRaffleOrders(campaignIds?: string[]): Promise<RafflePresentat
   const orders: RaffleSummaryOrder[] = [];
   let complete = true;
   const fetchPage = async (page: number) => {
-    let query = db.from("raffle_orders").select("campaign_id,status,amount,numbers,created_at,paid_at").order("created_at", { ascending: false }).order("id");
+    let query = db.from("raffle_orders").select("campaign_id,status,amount,coin_amount,coin_refunded_at,numbers,created_at,paid_at").order("created_at", { ascending: false }).order("id");
     if (campaignIds) query = query.in("campaign_id", campaignIds);
     const { data, error } = await query.range(page * 1000, page * 1000 + 999);
     if (error) throw new Error("Não foi possível carregar os indicadores das rifas.");

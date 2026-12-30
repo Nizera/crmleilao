@@ -19,7 +19,7 @@ import { ReservationCountdown } from "@/components/raffles/reservation-countdown
 import { rafflePhotos } from "@/lib/raffle-photos";
 import { toast } from "sonner";
 import { rafflePriceQuote } from "@/lib/raffle-pricing";
-import { reserveRaffle, refreshRaffleOrder, refreshRaffleOrders } from "@/app/actions/raffles";
+import { raffleCoinBalance, reserveRaffle, refreshRaffleOrder, refreshRaffleOrders } from "@/app/actions/raffles";
 import { quotaLabel, raffleMoney, raffleStatus, type Raffle, type RaffleOrder, type RaffleAward } from "@/lib/raffles";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -53,8 +53,18 @@ export function RaffleParticipation({ detail: d, from, enabled, guest=false, exp
     } catch { /* Seleção local inválida: o cliente escolhe novamente. */ }
   }, [guest,resume,c.id,c.selection_mode,c.min_quantity,c.max_quantity,c.total_numbers,numbers]);
   const qty = automatic ? quantity : selected.length;
-  const tiers=numberStates?.price_tiers??c.price_tiers??[];
-  const quote=rafflePriceQuote(numberStates?.unit_price??c.unit_price,tiers,qty);
+  const [payCoins,setPayCoins]=useState(false);
+  const coins=c.payment_mode==="coins"||(c.payment_mode==="both"&&payCoins);
+  const [balance,setBalance]=useState<number|null>(null);
+  useEffect(()=>{
+    if(!coins||guest)return;
+    let active=true;
+    raffleCoinBalance().then(b=>{if(active)setBalance(b)}).catch(()=>{if(active)setBalance(null)});
+    return ()=>{active=false};
+  },[coins,guest]);
+  const money=(v:number)=>coins?v.toLocaleString("pt-BR")+" CC":raffleMoney(v);
+  const tiers=coins?c.coin_tiers??[]:numberStates?.price_tiers??c.price_tiers??[];
+  const quote=rafflePriceQuote(coins?Number(c.coin_price):numberStates?.unit_price??c.unit_price,tiers,qty);
   const valid = (automatic || numbers!==null) && Number.isInteger(qty) && qty >= c.min_quantity && qty <= c.max_quantity;
   const available = Math.max(0, c.total_numbers - d.paid - d.reserved);
   const images = rafflePhotos(c);
@@ -80,7 +90,7 @@ export function RaffleParticipation({ detail: d, from, enabled, guest=false, exp
     <div className="rf-participation-side grid min-w-0 gap-4">
       <section className="rf-panel grid gap-5"><div className="flex items-start gap-4">
         {images[0] ? <button type="button" onClick={() => setPhoto(0)} aria-label={`Ampliar foto de ${c.title}`} className="aspect-[4/5] w-28 shrink-0 overflow-hidden rounded-xl border bg-muted sm:w-40"><picture><img src={images[0]} alt={c.title} className="size-full object-contain" referrerPolicy="no-referrer" /></picture></button> : <span className="rf-icon-tile"><Gift size={28} /></span>}
-        <div className="grid min-w-0 content-start gap-3"><RaffleBadge status={c.status}>{d.paid >= c.total_numbers && c.status === "paused" ? "Aguardando apuração" : raffleStatus[c.status]}</RaffleBadge><h1 className="text-xl font-bold leading-tight tracking-tight sm:text-2xl">{c.title}</h1><p className="rf-campaign-price">{raffleMoney(c.unit_price)}<span className="mt-1 block text-xs font-normal text-muted-foreground">por cota</span></p>{images.length > 1 && <button type="button" onClick={() => setPhoto(0)} className="w-fit text-xs font-semibold text-ouro-ink underline">Ver {images.length} fotos</button>}</div>
+        <div className="grid min-w-0 content-start gap-3"><RaffleBadge status={c.status}>{d.paid >= c.total_numbers && c.status === "paused" ? "Aguardando apuração" : raffleStatus[c.status]}</RaffleBadge><h1 className="text-xl font-bold leading-tight tracking-tight sm:text-2xl">{c.title}</h1><p className="rf-campaign-price">{c.payment_mode==="coins"?c.coin_price+" CC":raffleMoney(c.unit_price)+(c.payment_mode==="both"?" ou "+c.coin_price+" CC":"")}<span className="mt-1 block text-xs font-normal text-muted-foreground">por cota</span></p>{images.length > 1 && <button type="button" onClick={() => setPhoto(0)} className="w-fit text-xs font-semibold text-ouro-ink underline">Ver {images.length} fotos</button>}</div>
       </div><RaffleProgress paid={d.paid} reserved={d.reserved} total={c.total_numbers} />{instant.length > 0 && <span className="rf-badge rf-badge-gold w-fit"><Gift size={13} />{instant.length} cotas premiadas · {instant.filter(p => p.found).length} encontradas</span>}</section>
       <section className="rf-panel grid gap-3" aria-label="Ranking de compradores">
         <h2 className="flex items-center gap-2 text-sm font-semibold"><Trophy size={17} className="text-ouro-ink"/>Maiores compradores</h2>
@@ -114,17 +124,21 @@ export function RaffleParticipation({ detail: d, from, enabled, guest=false, exp
         {selected.length > 0 && <div className="rounded-xl bg-muted p-3"><div className="mb-2 flex items-center justify-between gap-2 text-xs"><strong>Suas cotas</strong><button type="button" className="text-ouro-ink underline" disabled={pending} onClick={() => { setSelected([]); requestKey.current = null; }}>Limpar</button></div><p className="max-h-20 overflow-auto break-words text-xs tabular-nums text-muted-foreground">{selected.map(n => quotaLabel(n, c.total_numbers)).join(" · ")}</p></div>}
       </>}
       <p className="rf-caption">De {c.min_quantity} a {c.max_quantity} cotas por compra. Participações em rifas não geram Caracoins nem alteram seu elo.</p>
-      {tiers.length>0&&<div className="grid gap-2 rounded-xl border border-ouro/30 bg-ouro/5 p-3 text-sm"><strong>Leve mais, pague menos por cota</strong>{tiers.map(t=><p key={t.min_quantity}>A partir de {t.min_quantity} cotas: <strong>{raffleMoney(t.unit_price)} cada</strong></p>)}<p className="text-xs text-muted-foreground">O preço da faixa vale para todas as cotas desta compra.</p>{quote.discount>0&&<p className="text-sm font-semibold text-ouro-ink">Desconto de {raffleMoney(quote.discount)} · {raffleMoney(quote.unit_price)} por cota</p>}</div>}
-      <div className={qty > 0 ? "rf-checkout" : "rf-checkout-empty"} data-guest={guest}><div className="min-w-0"><span className="text-[11px] text-muted-foreground">{qty > 0 ? `${qty} ${qty === 1 ? "cota selecionada" : "cotas selecionadas"}` : "Selecione suas cotas para continuar"}</span>{qty > 0 && <strong className="block text-lg font-bold tracking-tight text-ouro-ink">{raffleMoney(quote.total)}</strong>}</div>{qty > 0 && <Button aria-label={guest && express ? "Continuar pelo WhatsApp ou painel" : guest ? "Entrar ou criar conta para reservar" : "Reservar e pagar com Pix"} className="h-auto min-h-10 max-w-44 whitespace-normal px-3 py-2 text-xs" disabled={pending || !valid || c.status !== "open" || !enabled} onClick={() => start(async () => {
+      {c.payment_mode==="both"&&<label className="grid gap-1 text-sm font-semibold">Pagamento<select className="h-11 rounded-lg border bg-background px-3" disabled={pending} value={coins?"coins":"pix"} onChange={e=>{setPayCoins(e.target.value==="coins");requestKey.current=null}}>
+      <option value="pix">Pix · {raffleMoney(c.unit_price)} por cota</option><option value="coins">CaraCoins · {c.coin_price} CC por cota</option></select></label>}
+      {coins&&!guest&&<p role="status" className="rounded-xl bg-ouro/10 p-3 text-sm">{balance===null?"Consultando saldo…":balance<quote.total?"Saldo insuficiente · "+money(balance):"Saldo "+money(balance)+" · Após a compra "+money(balance-quote.total)}</p>}
+      {tiers.length>0&&<div className="grid gap-2 rounded-xl border border-ouro/30 bg-ouro/5 p-3 text-sm"><strong>Leve mais, pague menos por cota</strong>{tiers.map(t=><p key={t.min_quantity}>A partir de {t.min_quantity} cotas: <strong>{money(t.unit_price)} cada</strong></p>)}<p className="text-xs text-muted-foreground">O preço da faixa vale para todas as cotas desta compra.</p>{quote.discount>0&&<p className="text-sm font-semibold text-ouro-ink">Desconto de {money(quote.discount)} · {money(quote.unit_price)} por cota</p>}</div>}
+      <div className={qty > 0 ? "rf-checkout" : "rf-checkout-empty"} data-guest={guest}><div className="min-w-0"><span className="text-[11px] text-muted-foreground">{qty > 0 ? `${qty} ${qty === 1 ? "cota selecionada" : "cotas selecionadas"}` : "Selecione suas cotas para continuar"}</span>{qty > 0 && <strong className="block text-lg font-bold tracking-tight text-ouro-ink">{money(quote.total)}</strong>}</div>{qty > 0 && <Button aria-label={guest && express ? "Continuar pelo WhatsApp ou painel" : guest ? "Entrar ou criar conta para reservar" : coins?"Pagar com CaraCoins":"Reservar e pagar com Pix"} className="h-auto min-h-10 max-w-44 whitespace-normal px-3 py-2 text-xs" disabled={pending || (coins&&!guest&&balance!==null&&balance<quote.total) || !valid || c.status !== "open" || !enabled} onClick={() => start(async () => {
         if (guest) {
-          if (express) setShowGuest(true); else login();
+          if (express&&!coins) setShowGuest(true); else login();
           return;
         }
+        if(coins&&!window.confirm("Confirmar compra de "+qty+" cota(s) por "+money(quote.total)+"?"))return;
         requestKey.current ??= crypto.randomUUID();
-        const r = await reserveRaffle({ campaign: c.id, key: requestKey.current, expected_amount:quote.total, expected_unit_price:quote.unit_price, ...(automatic ? { quantity } : { numbers: selected }) });
+        const r = await reserveRaffle({ coins, campaign: c.id, key: requestKey.current, expected_amount:quote.total, expected_unit_price:quote.unit_price, ...(automatic ? { quantity } : { numbers: selected }) });
         if (!r.ok) { toast.error(r.error); router.refresh(); return; }
         router.push(`/painel/rifas?tab=orders&order=${r.data.id}`); router.refresh();
-      })}><Ticket size={16} />{pending ? "Reservando…" : !enabled ? "Compras ainda não liberadas" : c.status !== "open" ? c.status === "closed" ? "Campanha encerrada" : "Vendas pausadas" : guest ? "Continuar" : "Reservar e pagar"}{enabled && c.status === "open" && !pending && <ArrowRight size={14} />}</Button>}{qty > 0 && <p className="rf-checkout-hint"><Clock3 size={11} />{guest && express ? "Continue sem senha pelo WhatsApp." : guest ? "Entre para confirmar a reserva de 10 minutos." : "10 minutos para pagar após reservar"}</p>}{c.status !== "open" && <p className="rf-caption">{d.paid >= c.total_numbers ? "Todas as cotas já foram pagas. Aguarde a apuração." : "Esta campanha não está recebendo novas reservas."}</p>}</div>
+      })}><Ticket size={16} />{pending ? "Reservando…" : !enabled ? "Compras ainda não liberadas" : c.status !== "open" ? c.status === "closed" ? "Campanha encerrada" : "Vendas pausadas" : guest ? "Continuar" : coins?"Pagar com CaraCoins":"Reservar e pagar"}{enabled && c.status === "open" && !pending && <ArrowRight size={14} />}</Button>}{qty > 0 && <p className="rf-checkout-hint"><Clock3 size={11} />{coins?(guest?"Entre para usar seu saldo":"Débito imediato, sem Pix"):guest && express ? "Continue sem senha pelo WhatsApp." : guest ? "Entre para confirmar a reserva de 10 minutos." : "10 minutos para pagar após reservar"}</p>}{c.status !== "open" && <p className="rf-caption">{d.paid >= c.total_numbers ? "Todas as cotas já foram pagas. Aguarde a apuração." : "Esta campanha não está recebendo novas reservas."}</p>}</div>
     </section>
     <ImageLightbox images={images.map(src => ({ src, alt: c.title }))} index={photo} onOpenChange={setPhoto} />
   </div>;
@@ -183,7 +197,7 @@ export function RaffleOrderCard({ order, awards }: { order: RaffleOrder; awards:
   return <article id={order.id} className="rf-order">
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div className="min-w-0"><h2 className="break-words font-bold">{order.campaign_title || "Participação na rifa"}</h2><p className="mt-1 text-xs text-muted-foreground">{order.code}</p><div className="mt-2"><RaffleBadge status={order.status} /></div></div>
-      <strong className="text-ouro-ink">{raffleMoney(order.amount)}</strong>
+      <strong className="text-ouro-ink">{order.coin_amount?order.coin_amount+" CC":raffleMoney(order.amount)}</strong>
     </div>
     <p className="text-sm">{order.numbers.length} cota(s)</p>
     {Number(order.discount_amount)>0&&<p className="text-xs text-muted-foreground">Promoção aplicada: {raffleMoney(Number(order.applied_unit_price))} por cota · desconto de {raffleMoney(Number(order.discount_amount))}.</p>}
