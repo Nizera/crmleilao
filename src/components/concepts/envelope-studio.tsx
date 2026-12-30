@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import { useEnvelopeSound } from "@/components/client/envelope-sound-preference";
-import { envelopePackImage } from "@/lib/envelope-pack-image";
+import { envelopePackArtworkHasPrintedName, envelopePackImage } from "@/lib/envelope-pack-image";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { ArrowRight, Check, ChevronRight, Layers3, Package, RotateCcw, ShieldCheck, Hand, Volume2, VolumeX, X } from "lucide-react";
@@ -260,7 +260,7 @@ export function EnvelopeStudio({ batchSize, editionId, available, onCommit, embe
               })}
             </span>}
             {embedded&&phase==="opening"&&<span className="room-fragments" aria-hidden>{Array.from({length:9},(_,i)=><i key={i} style={{left:(i*10+10)+"%",rotate:(i*41)+"deg",animationDelay:(i%3)*.06+"s"}}/>)}</span>}
-            <span className={styles.packBody}><Image loading="eager" src={envelopePackImage(packImage)} alt="" fill sizes="270px" unoptimized /><span className={styles.foilSheen} />{!packImage.includes("-named-v2.") && <span className={styles.packArtwork}><small>{packName ? "PACOTINHO " + packName.toUpperCase() : edition.edition}</small><Image src="/brand/crest-v2.webp" width={110} height={128} alt="" unoptimized /><strong>{packName ? packName.toUpperCase() : <>ENVELOPES<br />DOS CARAS</>}</strong><span>COLECIONE GRANDES HISTÓRIAS</span><i>{edition.mark} / LEGENDS</i></span>}</span>
+            <span className={styles.packBody}><Image loading="eager" src={envelopePackImage(packImage)} alt="" fill sizes="270px" unoptimized /><span className={styles.foilSheen} />{!envelopePackArtworkHasPrintedName(packImage) && <span className={styles.packArtwork}><small>{packName ? "PACOTINHO " + packName.toUpperCase() : edition.edition}</small><Image src="/brand/crest-v2.webp" width={110} height={128} alt="" unoptimized /><strong>{packName ? packName.toUpperCase() : <>ENVELOPES<br />DOS CARAS</>}</strong><span>COLECIONE GRANDES HISTÓRIAS</span><i>{edition.mark} / LEGENDS</i></span>}</span>
             <span className={styles.packSeal}><Image loading="eager" src={envelopePackImage(packImage)} alt="" fill sizes="270px" unoptimized /><span>PUXE PARA ABRIR <ArrowRight size={12} /></span></span>
           </button>
           <p className={styles.stageCaption}>{phase === "closed" ? edition.subtitle : phase === "opening" ? "Uma nova história está se revelando…" : "Uma nova peça para a sua coleção."}</p>
