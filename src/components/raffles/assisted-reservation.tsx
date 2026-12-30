@@ -17,7 +17,12 @@ export function AssistedReservation(props:Props){
   const ref=useRef<HTMLDialogElement>(null);
   const [version,setVersion]=useState(0);
   const router=useRouter();
-  return <>
+  const link=props.campaign.payment_mode!=="pix"&&props.campaign.coin_price?<Button variant="outline" onClick={async e=>{
+    const button=e.currentTarget;
+    try{await navigator.clipboard.writeText(new URL("/painel/rifas/"+props.campaign.id,location.origin).href);button.textContent="Link copiado";}catch{button.textContent="Não foi possível copiar";}
+  }}>Copiar link para o cliente escolher e pagar</Button>:null;
+  if(props.campaign.payment_mode==="coins")return link;
+  return <>{link}
     <Button onClick={()=>ref.current?.showModal()}><Ticket/>Reservar para cliente</Button>
     <dialog ref={ref} aria-labelledby="assisted-title" onClose={()=>{setVersion(v=>v+1);router.refresh();}}
       className="m-auto max-h-[92dvh] w-[calc(100%-2rem)] max-w-lg overflow-y-auto rounded-2xl border bg-background p-5 text-left text-foreground shadow-xl backdrop:bg-black/60">

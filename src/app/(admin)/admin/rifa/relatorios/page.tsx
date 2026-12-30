@@ -16,7 +16,7 @@ type Award = {
 };
 type Order = {
   id:string;customer_id:string;campaign_id:string;campaign:Campaign;customer:{name:string};
-  code:string;amount:number;numbers:number[];status:string;created_at:string;
+  code:string;amount:number;coin_amount:number;numbers:number[];status:string;created_at:string;
 };
 function awardLine(a:Award):RaffleLine {
   const l=a.item;
@@ -28,7 +28,7 @@ function awardLine(a:Award):RaffleLine {
 function orderLine(o:Order):RaffleLine {
   const quotas=(o.numbers??[]).map(n=>quotaLabel(n,o.campaign.total_numbers));
   return {id:o.id,customer:o.customer_id,name:o.customer.name,campaign:o.campaign_id,title:o.campaign.title,
-    date:spDayOf(o.created_at),code:o.code,quantity:quotas.length,quotas,status:o.status,cents:Math.round(Number(o.amount)*100)};
+    date:spDayOf(o.created_at),code:o.code,quantity:quotas.length,quotas,status:o.status,coins:Number(o.coin_amount),cents:Math.round(Number(o.amount)*100)};
 }
 async function load(orders:boolean) {
   const db=createAdminClient();
@@ -36,7 +36,7 @@ async function load(orders:boolean) {
   async function page(offset:number) {
     const count=offset===0?"exact" as const:undefined;
     const query=orders
-      ? db.from("raffle_orders").select("id,customer_id,campaign_id,code,amount,numbers,status,created_at,customer:customers!inner(name),campaign:raffle_campaigns!inner(title,total_numbers)",{count})
+      ? db.from("raffle_orders").select("id,customer_id,campaign_id,code,amount,coin_amount,numbers,status,created_at,customer:customers!inner(name),campaign:raffle_campaigns!inner(title,total_numbers)",{count})
       : db.from("raffle_awards").select("id,number,customer_id,campaign_id,campaign:raffle_campaigns!inner(title,total_numbers),prize:raffle_prizes!inner(kind,title),payment:raffle_orders!inner(status),item:logistics_pending!inner(code,title,customer_id,quantity,shipping_date,moved_at,shipment_id,cancelled_at,recipient:customers!inner(name),shipment:shipments(status))",{count})
         .eq("payment.status","paid").is("item.cancelled_at",null);
     const result=await query.order("id").range(offset,offset+pageSize-1);

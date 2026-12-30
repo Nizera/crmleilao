@@ -1,7 +1,7 @@
 export type RaffleLine = {
   id: string; customer: string; name: string; campaign: string; title: string;
   date: string; code: string; quotas: string[]; status: string; quantity: number;
-  prize?: string; kind?: string; transferred?: boolean; cents?: number;
+  prize?: string; kind?: string; transferred?: boolean; cents?: number; coins?:number;
 };
 export type ReportFilters = {
   from: string; to: string; campaign: string; customer: string; status: string; kind: string; q: string;

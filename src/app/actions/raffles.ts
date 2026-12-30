@@ -98,7 +98,8 @@ export async function createRaffle(input: unknown): Promise<ActionResult<string>
     if (!data.success) return { ok: false, error: data.error.issues[0].message };
     let tiers;
     try { tiers=validateRafflePriceTiers((input as {price_tiers?:unknown}).price_tiers??[],data.data.unit_price,data.data.max_quantity); } catch(error) { return {ok:false,error:(error as Error).message}; }
-    const { data: id, error } = await (await createClient()).rpc("save_raffle_campaign_with_promotions", { p_data: data.data,p_tiers:tiers });
+    data.data.coin_tiers=validateRafflePriceTiers(data.data.coin_tiers,data.data.coin_price??0,data.data.max_quantity);
+    const { data: id, error } = await (await createClient()).rpc("save_raffle_prices", { p_data: data.data,p_tiers:tiers });
     if (error) throw error;
     invalidate(); return { ok: true, data: String(id) };
   } catch (error) { return failure(error); }
@@ -122,7 +123,7 @@ export async function editRaffleCampaign(id: string, input: unknown, expected: u
     if (!z.uuid().safeParse(id).success || !previous.success) return { ok: false, error: "Campanha inválida. Atualize a página." };
     if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message };
     const tiers = validateRafflePriceTiers((expected as { price_tiers?: unknown }).price_tiers ?? [], parsed.data.unit_price, parsed.data.max_quantity);
-    const { error } = await (await createClient()).rpc("edit_raffle_campaign", { p_campaign: id, p_data: parsed.data, p_expected: { ...previous.data, price_tiers: tiers } });
+    const { error } = await (await createClient()).rpc("save_raffle_prices", { p_tiers:tiers, p_campaign: id, p_data: parsed.data, p_expected: { ...previous.data, price_tiers: tiers } });
     if (error?.code === "PGRST202") return { ok: false, error: "Execute a atualização 0090 no banco para habilitar a edição." };
     if (error) throw error;
     invalidate(); return { ok: true, data: null };
@@ -209,14 +210,15 @@ export async function reserveRaffle(input: unknown): Promise<ActionResult<Raffle
     const { customer } = await requireCustomer();
     if (!await rafflesEnabled()) return { ok: false, error: "As compras de cotas ainda não foram liberadas." };
     if (!await allow("store-checkout", customer.id)) return { ok: false, error: "Aguarde um pouco antes de reservar novamente." };
-    const p = z.object({ campaign: z.uuid(), key: z.uuid(), numbers: z.array(z.number().int().min(0).max(9999)).min(1).max(1000).optional(), quantity: z.number().int().min(1).max(1000).optional(), expected_amount:z.number().positive().max(10000000).optional(), expected_unit_price:z.number().positive().max(10000).optional() }).safeParse(input);
+    const p = z.object({ coins:z.boolean().optional(), campaign: z.uuid(), key: z.uuid(), numbers: z.array(z.number().int().min(0).max(9999)).min(1).max(1000).optional(), quantity: z.number().int().min(1).max(1000).optional(), expected_amount:z.number().positive().max(10000000).optional(), expected_unit_price:z.number().positive().max(10000).optional() }).safeParse(input);
     if (!p.success) return { ok: false, error: "Revise os números selecionados." };
     if((p.data.expected_amount===undefined)!==(p.data.expected_unit_price===undefined))return {ok:false,error:"Confira o preço e tente novamente."};
     const quoted=p.data.expected_amount!==undefined;
-    const { data: id, error } = await (await createClient()).rpc(quoted?"reserve_raffle_at_price":"reserve_raffle", { p_campaign: p.data.campaign, p_key: p.data.key, p_numbers: p.data.numbers ?? null, p_quantity: p.data.quantity ?? null,...(quoted?{p_expected_amount:p.data.expected_amount,p_expected_unit_price:p.data.expected_unit_price}:{}) });
+    const { data: id, error } = await (await createClient()).rpc(p.data.coins?"buy_raffle_coins":quoted?"reserve_raffle_at_price":"reserve_raffle", { p_campaign: p.data.campaign, p_key: p.data.key, p_numbers: p.data.numbers ?? null, p_quantity: p.data.quantity ?? null,...(p.data.coins?{p_expected_amount:p.data.expected_amount}:quoted?{p_expected_amount:p.data.expected_amount,p_expected_unit_price:p.data.expected_unit_price}:{}) });
     if (error) throw error;
     const order = await ownRaffleOrder(String(id), customer.id);
     if (!order) throw new Error("Pedido não encontrado.");
+    if(p.data.coins){ invalidate(); return {ok:true,data:order}; }
     // A reserva é durável mesmo se o provedor estiver indisponível.
     try { await ensureRafflePix(order); } catch { /* retomada idempotente em Minhas cotas */ }
     invalidate(); return { ok: true, data: (await ownRaffleOrder(order.id, customer.id)) ?? order };
@@ -325,4 +327,20 @@ export async function editRaffleInstantPrize(input: unknown): Promise<ActionResu
     if(error)throw error;
     invalidate();return {ok:true,data:null};
   }catch(error){return failure(error);}
+}
+
+export async function raffleCoinBalance(){
+  await requireCustomer();
+  const {data,error}=await (await createClient()).rpc("get_customer_loyalty_balance");
+  return error?null:Number(data);
+}
+
+export async function refundRaffleCoins(id:string):Promise<ActionResult>{
+  try {
+    await staff();
+    const {error}=await (await createClient()).rpc("refund_raffle_coins",{p_order:z.uuid().parse(id)});
+    if(error)throw error;
+    invalidate();
+    return {ok:true,data:null};
+  } catch(error){return failure(error)}
 }

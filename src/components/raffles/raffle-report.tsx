@@ -115,7 +115,7 @@ export function RaffleReport({rows,orders,initial}:{
         const included=selected.length?g.items.filter(r=>marked.has(r.id)):g.items;
         return <section key={g.items[0].customer} className={included.length?"":"print:hidden"}>
           <div className="flex flex-wrap justify-between gap-1 border-y bg-muted/50 px-2 py-2 text-sm font-semibold print:break-after-avoid">
-            <span>{g.name}</span><span>{totals(included.reduce((n,r)=>n+r.quantity,0),included.reduce((n,r)=>n+(r.status==="paid"?r.cents??0:0),0))}</span>
+            <span>{g.name}</span><span>{totals(included.reduce((n,r)=>n+r.quantity,0),included.reduce((n,r)=>n+(r.status==="paid"?r.cents??0:0),0))}{orders&&" · "+included.reduce((n,r)=>n+(r.status==="paid"?r.coins??0:0),0).toLocaleString("pt-BR")+" CC"}</span>
           </div>
           {g.items.map(r=><label key={r.id} className={"flex cursor-pointer items-start gap-3 border-b px-2 py-2 text-sm print:break-inside-avoid print:text-xs "+(selected.length&&!marked.has(r.id)?"opacity-60 print:hidden":"")}>
             <input type="checkbox" className="mt-1 print:hidden" checked={marked.has(r.id)} onChange={()=>toggle(r.id)} aria-label={"Selecionar "+r.code}/>
@@ -128,7 +128,7 @@ export function RaffleReport({rows,orders,initial}:{
                 {!!r.quotas.length&&<span className="block tabular-nums">{r.quotas.length===1?"Cota ":"Cotas "}{r.quotas.join(", ")}</span>}
                 {r.transferred&&<strong className="block">Destinatário alterado</strong>}
               </span>
-              <span className="sm:text-right print:text-right">{orders&&<strong className="block">{raffleMoney((r.cents??0)/100)}</strong>}{states[r.status]??r.status}</span>
+              <span className="sm:text-right print:text-right">{orders&&<strong className="block">{r.coins?r.coins.toLocaleString("pt-BR")+" CC":raffleMoney((r.cents??0)/100)}</strong>}{states[r.status]??r.status}</span>
             </span>
           </label>)}
         </section>;
