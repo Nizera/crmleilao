@@ -159,7 +159,7 @@ export async function grantEnvelopePacksAction(form: FormData): Promise<ActionRe
     if (profile.role === "viewer") throw new Error("Seu perfil é somente leitura.");
     const parsed = z.object({
       customer_id: z.uuid(),
-      catalog_id: z.enum(["lendas", "estrelas", "desafiante", "natal"]),
+      catalog_id: z.enum(["lendas", "estrelas", "desafiante", "natal", "ano-novo"]),
       quantity: z.coerce.number().int().min(1).max(10),
       shipping_date: z.iso.date(),
       reason: z.string().trim().min(1).max(2000),
