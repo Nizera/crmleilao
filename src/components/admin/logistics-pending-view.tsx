@@ -99,7 +99,7 @@ export function LogisticsPendingView({ rows, total, page, q, status, canWrite, c
           {row.envelope_grant_order_id
             ? <p className="text-sm text-muted-foreground">Pacote prêmio já liberado em “Para abrir” na coleção do cliente (sem cobrança).</p>
             : <form className="flex flex-wrap items-end gap-2" onSubmit={event => { event.preventDefault(); const form = new FormData(event.currentTarget); form.set("customer_id", row.customer_id); form.set("quantity", String(row.quantity)); form.set("shipping_date", row.shipping_date); form.set("reason", row.reason); form.set("logistics_id", row.id); startTransition(async () => { const result = await grantEnvelopePacksAction(form); if (!result.ok) return void toast.error(result.error); toast.success("Pacote prêmio liberado na coleção do cliente, sem cobrança nem frete."); router.refresh(); }); }}>
-                <label className="text-xs">Pacote prêmio para abrir<select className="mt-1 block h-9 rounded-md border bg-background px-2 text-sm" name="catalog_id" defaultValue="lendas"><option value="lendas">Lendas</option><option value="estrelas">Estrelas</option><option value="desafiante">Desafiante</option></select></label>
+                <label className="text-xs">Pacote prêmio para abrir<select className="mt-1 block h-9 rounded-md border bg-background px-2 text-sm" name="catalog_id" defaultValue="lendas"><option value="lendas">Lendas</option><option value="estrelas">Estrelas</option><option value="desafiante">Desafiante</option><option value="ano-novo">Ano Novo</option></select></label>
                 <Button type="submit" variant="outline" size="sm" disabled={pending || row.quantity > 10}>Liberar na coleção</Button>
               </form>}
           {canOperate && <form className="flex flex-wrap items-end gap-2" onSubmit={event => { event.preventDefault(); handle(row.id, "reschedule", String(new FormData(event.currentTarget).get("day"))); }}>
@@ -135,6 +135,7 @@ export function LogisticsPendingView({ rows, total, page, q, status, canWrite, c
               <option value="lendas">Lendas</option>
               <option value="estrelas">Estrelas</option>
               <option value="desafiante">Desafiante</option>
+              <option value="ano-novo">Ano Novo</option>
             </select>
             <span className="block text-xs text-muted-foreground">Com pacote prêmio, a quantidade vira pacotes fechados em “Para abrir” e este item segue para separação, sem cobrança nem frete. Máximo de 10 pacotes.</span>
           </label>
